@@ -1,4 +1,4 @@
-// NeuroPlan v1.0: say what's on your mind, the app sorts it, you see one thing at a time.
+// NeuroPlan v1.1: say what's on your mind, the app sorts it, you see one thing at a time.
 // All data stays in this browser (localStorage). The AI is off unless you turn it on and add your own key.
 (() => {
   'use strict';
@@ -62,6 +62,59 @@
   const todoDone = t => t.steps.every(s => s.done);
   const curStep = t => t.steps.find(s => !s.done);
 
+  // ---------- data checks ----------
+  // Everything loaded (from this phone or a backup file) is rebuilt field by field,
+  // so a broken or tampered file can never crash the app or inject HTML.
+  const clipStr = (s, n = 160) => (typeof s === 'string' ? s : typeof s === 'number' ? String(s) : '').trim().slice(0, n);
+  const clampInt = (n, lo, hi, d) => { n = Math.round(+n); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+  const dayOrNull = k => isDay(k) ? k : null;
+  function cleanSteps(arr) {
+    return (Array.isArray(arr) ? arr : []).slice(0, 30).filter(s => s && typeof s === 'object').map(s => {
+      const wait = clampInt(s.wait, 0, 365, 0);
+      const out = { t: clipStr(s.t) || (wait ? 'Wait' : ''), min: wait ? 0 : clampInt(s.min, 1, 120, 10), wait, done: !!s.done };
+      if (isDay(s.until)) out.until = s.until;
+      return out;
+    }).filter(s => s.t);
+  }
+  function sanitizeItem(x) {
+    if (!x || typeof x !== 'object' || !ORDER.includes(x.kind)) return null;
+    const title = cap1(clipStr(x.title, 120)); if (!title) return null;
+    const base = { id: typeof x.id === 'string' && /^[\w-]{1,40}$/.test(x.id) ? x.id : uid(), kind: x.kind, title, created: isDay(x.created) ? x.created : today() };
+    switch (x.kind) {
+      case 'habit': {
+        const log = {};
+        if (x.log && typeof x.log === 'object') for (const k of Object.keys(x.log)) if (isDay(k) && x.log[k]) log[k] = 1;
+        const days = Array.isArray(x.days) ? [...new Set(x.days.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [];
+        return { ...base, tiny: clipStr(x.tiny), anchor: clipStr(x.anchor), days, log };
+      }
+      case 'chore': return { ...base, every: clampInt(x.every, 1, 365, 7), enough: clipStr(x.enough), last: dayOrNull(x.last), prev: dayOrNull(x.prev) };
+      case 'todo': {
+        const steps = cleanSteps(x.steps);
+        return { ...base, steps: steps.length ? steps : [{ t: `Start: ${title}`, min: 10, wait: 0, done: false }], due: dayOrNull(x.due), skips: clampInt(x.skips, 0, 99, 0), snooze: dayOrNull(x.snooze) };
+      }
+      case 'event': return { ...base, date: dayOrNull(x.date), time: isTime(x.time) ? x.time : null, dur: clampInt(x.dur, 5, 1440, 60) };
+      default: {
+        const steps = cleanSteps(x.steps); // a parked to-do keeps its steps, so un-parking loses nothing
+        return { ...base, note: clipStr(x.note), worry: !!x.worry, ...(steps.length ? { steps, due: dayOrNull(x.due) } : {}) };
+      }
+    }
+  }
+  function sanitizeState(s) {
+    const d = defaults(), list = a => (Array.isArray(a) ? a : []).map(sanitizeItem).filter(Boolean);
+    const ai = s.ai && typeof s.ai === 'object' ? s.ai : {}, t = s.today && typeof s.today === 'object' ? s.today : {};
+    const num = n => Number.isFinite(+n) && +n > 0 ? +n : 0;
+    return {
+      ...d,
+      items: list(s.items),
+      pending: Array.isArray(s.pending) ? list(s.pending) : null,
+      pendingNote: clipStr(s.pendingNote, 60),
+      draft: clipStr(s.draft, 20000),
+      today: { day: isDay(t.day) ? t.day : '', n: clampInt(t.n, 0, 999, 0), more: !!t.more },
+      ai: { enabled: !!ai.enabled, key: typeof ai.key === 'string' && /^sk-ant-[\w-]+$/.test(ai.key) ? ai.key : '', inTok: num(ai.inTok), outTok: num(ai.outTok), cost: num(ai.cost) },
+    };
+  }
+  state = sanitizeState(state); save();
+
   // Prepare wait steps: a wait starts counting when the step before it is finished.
   function tickWaits() {
     let changed = false;
@@ -89,40 +142,52 @@
   function go(v) { location.hash = v; }
   function route() {
     const h = location.hash.slice(1) || 'today';
-    [view, param] = h.split('/');
+    [view, param = ''] = h.split('/');
+    if (view !== 'dump') stopListening();
     render();
     window.scrollTo(0, 0);
+    if (view !== 'dump') $('#main').focus({ preventScroll: true }); // screen readers hear the new screen
   }
+  let renderedDay = '';
   function render() {
     tickWaits();
+    renderedDay = today();
     const empty = !state.items.length;
     const views = { today: empty ? vWelcome : vToday, dump: vDump, thinking: vThinking, review: vReview, plans: vPlans, p: vPath, routines: vRoutines, settings: vSettings };
-    $('#main').innerHTML = (views[view] || vToday)();
+    try { $('#main').innerHTML = (views[view] || vToday)(); }
+    catch (err) {
+      console.error(err);
+      $('#main').innerHTML = `<h1>Something went wrong.</h1><p class="m">Your things are still saved.</p><button class="btn p" data-a="go" data-v="settings">Open settings</button>`;
+    }
     const showNav = !(empty && view === 'today') && !['dump', 'thinking', 'review'].includes(view);
     $('#nav').hidden = !showNav;
     document.body.classList.toggle('has-nav', showNav);
     document.querySelectorAll('.nav [data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === view || (view === 'p' && b.dataset.v === 'plans')));
     document.querySelectorAll('[data-w]').forEach(el => { el.style.width = Math.round(+el.dataset.w) + '%'; }); // CSP-safe widths
-    if (view === 'dump') { const ta = $('#dumpText'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
+    // Only pop up the keyboard when the person chose to type (it would cover the screen while talking).
+    if (view === 'dump' && (param === 'type' || !SR) && !listening) { const ta = $('#dumpText'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
   }
-
-  const bigMic = () => `<button class="bigmic" data-a="go" data-v="dump" aria-label="Say or type what's on your mind"></button>`;
 
   function vWelcome() {
     return `<div class="sp"></div><div class="center">
       <h1>What’s on your mind?</h1>
-      ${bigMic()}
-      <button class="link" data-a="go" data-v="dump">or type it</button>
+      <button class="bigmic" data-a="talk" aria-label="Tap and talk about what's on your mind"></button>
+      <button class="link" data-a="go" data-v="dump/type">or type it</button>
     </div><div class="sp"></div>`;
   }
 
+  const micStatusText = () => listening ? 'Listening… just talk. Tap to pause.' : 'Tap to talk';
   function vDump() {
+    const mic = SR
+      ? `<div class="center"><button id="micBtn" class="bigmic sm ${listening ? 'on' : ''}" data-a="talk" aria-pressed="${listening}" aria-label="Talk"></button>
+         <p id="micStatus" class="m small" role="status">${micStatusText()}</p></div>`
+      : `<p class="m small">Type it all out. Tip: the 🎤 on your keyboard lets you talk.</p>`;
     return `<h1>What’s on your mind?</h1>
-      <p class="m small">Ramble. Everything at once is fine. Tip: tap the 🎤 on your keyboard to talk.</p>
+      ${mic}
       <textarea id="dumpText" data-change="draft" placeholder="passport runs out in March, gym more, laundry piling up, dentist Tuesday at 3…">${esc(state.draft)}</textarea>
       <div class="sp"></div>
       <button class="btn p" data-a="sort">Done</button>
-      <button class="btn g" data-a="back">Cancel</button>`;
+      <button class="btn g" data-a="cancel">Cancel</button>`;
   }
 
   function vThinking() {
@@ -149,9 +214,8 @@
       return `<div class="grp"><h3><i class="k-${k}"></i>${KINDS[k].label}${KINDS[k].hint ? ' · ' + KINDS[k].hint : ''}</h3>
         ${rows.map(({ it, i }) => `<button class="row" data-a="fix" data-i="${i}"><b>${esc(it.title)}</b><small>${esc(itemHint(it))}</small></button>`).join('')}</div>`;
     }).join('');
-    return `<p class="m">I sorted ${p.length} thing${p.length === 1 ? '' : 's'}${state.pendingNote ? ' · ' + esc(state.pendingNote) : ''}</p>
-      <h1>Does this look right?</h1>
-      <p class="m small">Tap anything that’s wrong.</p>
+    return `<h1>Does this look right?</h1>
+      <p class="m small">${p.length} thing${p.length === 1 ? '' : 's'}${state.pendingNote ? ' · ' + esc(state.pendingNote) : ''}. Tap one to fix it.</p>
       ${groups}
       <div class="sp"></div>
       <button class="btn p" data-a="accept">Looks right</button>
@@ -192,9 +256,13 @@
       ...hb.map(h => { const dn = !!h.log?.[k]; return { done: dn, html: `<button class="tick ${dn ? 'done' : ''}" data-a="habit" data-id="${h.id}" aria-pressed="${dn}"><span class="ring ${dn ? 'd' : ''}"></span><div><b>${esc(h.title)}</b><small>${esc(dn ? 'done' : habitMissedYesterday(h) ? `Missed yesterday, so today just: ${h.tiny || 'the tiny version'}` : [h.anchor, h.tiny].filter(Boolean).join(' · '))}</small></div></button>` }; }),
       ...ch.map(c => { const dn = c.last === k; return { done: dn, html: `<button class="tick ${dn ? 'done' : ''}" data-a="chore" data-id="${c.id}" aria-pressed="${dn}"><span class="ring ${dn ? 'd' : ''}"></span><div><b>${esc(c.title)}</b><small>${esc(dn ? 'done, that counts' : c.enough ? `${c.enough} is enough` : 'any amount counts')}</small></div></button>` }; }),
     ];
-    rows.sort((a, b) => a.done - b.done);
-    return `<p class="date">${WDL[d.getDay()]}</p>${top}
-      ${rows.length ? `<p class="sub">Today’s small things</p><div>${rows.map(r => r.html).join('')}</div>` : ''}`;
+    // Keep the list short: appointments always show, then at most 4 open things. Done ones fold away.
+    const MAX = 4, open = rows.filter(r => !r.done), done = rows.filter(r => r.done);
+    const nEv = ev.length, shown = open.slice(0, Math.max(MAX, nEv)), hiddenN = open.length - shown.length;
+    const list = shown.length || done.length ? `<p class="sub">Today’s small things</p><div>${shown.map(r => r.html).join('')}</div>
+      ${hiddenN > 0 ? `<button class="link" data-a="go" data-v="routines">+ ${hiddenN} more, no rush</button>` : ''}
+      ${done.length ? `<details class="park"><summary>Done today (${done.length}) ✓</summary>${done.map(r => r.html).join('')}</details>` : ''}` : '';
+    return `<p class="date">${WDL[d.getDay()]}</p>${top}${list}`;
   }
 
   function vPlans() {
@@ -264,7 +332,7 @@
         <label class="btn">Load a backup file<input type="file" accept="application/json" data-change="import" hidden></label>
       </div>
       <div class="box"><h2>Start fresh</h2><button class="btn danger" data-a="reset">Erase everything on this phone</button></div>
-      <p class="m small">NeuroPlan v1.0</p>`;
+      <p class="m small">NeuroPlan v1.1</p>`;
   }
 
   // ---------- sheets, focus, toast ----------
@@ -339,7 +407,10 @@
   const convert = (it, kind) => newItem({ kind, title: it.title, due: it.due, date: it.date, time: it.time, note: it.note });
 
   function offlineSort(text) {
-    const parts = text.replace(/\b(oh and|and also|also|plus)\b/gi, ',').split(/[\n,;.!?]+|\band\b(?= i\b)/i).map(s => s.trim()).filter(s => s.length > 2);
+    // Speech comes without punctuation, so for talked text also split on "and / then / also".
+    const spoken = (text.match(/[,.;!?\n]/g) || []).length < text.split(/\s+/).length / 12;
+    const splitter = spoken ? /[\n,;.!?]+|\b(?:and|then|also|plus)\b/i : /[\n,;.!?]+|\band\b(?= i\b)/i;
+    const parts = text.replace(/\b(oh and|and also|also|plus)\b/gi, ',').split(splitter).map(s => s.trim()).filter(s => s.length > 2);
     const FILL = /^(ok(ay)? so|ok(ay)?|so|um+|uh+|well|and|oh|also|i (really )?(need|have|want|should|must) to|i('ve| have) got to|remember to|don'?t forget to|need to|gotta)(\s+|$)/i;
     const strip = s => { let p; do { p = s; s = s.replace(FILL, '').trim(); } while (s !== p); return s.replace(/\s+(someday|some day|one day)$/i, ''); };
     const out = [];
@@ -371,7 +442,7 @@
 
   // ---------- AI ----------
   const SONNET = 'claude-sonnet-5-5', HAIKU = 'claude-haiku-5-5';
-  const PRICE = { [SONNET]: [2, 10], [HAIKU]: [0.5, 2.5] }; // USD per million tokens (estimate)
+  const PRICE = { [SONNET]: [2, 10], [HAIKU]: [0.1, 0.5] }; // USD per million tokens (estimate)
   const aiOn = () => !!(state.ai.enabled && state.ai.key);
   const aiCost = () => (state.ai.cost || 0);
   const nullable = t => ({ anyOf: [{ type: t }, { type: 'null' }] });
@@ -467,17 +538,19 @@ ${existing}`;
         state.pending = offlineSort(text); state.pendingNote = 'sorted offline'; toast(e.message);
       }
     } else {
-      state.pending = offlineSort(text); state.pendingNote = 'sorted without AI';
+      state.pending = offlineSort(text); state.pendingNote = '';
     }
     save(); location.replace('#review');
   }
 
   // "Not now" three times: ask the AI (Haiku) to make the step smaller.
   const SMALL_SCHEMA = { type: 'object', additionalProperties: false, required: ['steps'], properties: { steps: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['t', 'min'], properties: { t: { type: 'string' }, min: { type: 'integer' } } } } } };
+  const LOOK = 'Just open or look at it: ';
   async function makeSmaller(t) {
-    const s = curStep(t); const i = t.steps.indexOf(s);
+    const s = curStep(t); if (!s) return;
     let parts = null;
     if (aiOn()) {
+      toast('Making it smaller…');
       try {
         const o = await aiRequest({ model: HAIKU, effort: 'low', maxTokens: 1500, schema: SMALL_SCHEMA,
           system: 'Someone with ADHD keeps putting off this step. Split it into 2 to 4 much smaller physical steps, each starting with a verb. The first must take 2 minutes and need no decisions. min is minutes (2 to 20). Do not invent facts.',
@@ -485,7 +558,15 @@ ${existing}`;
         parts = (o.steps || []).map(x => ({ t: String(x.t || '').trim().slice(0, 160), min: Math.max(2, Math.min(20, Math.round(+x.min) || 5)), wait: 0, done: false })).filter(x => x.t).slice(0, 4);
       } catch (e) { toast(e.message.replace(', so I sorted it offline', '')); }
     }
-    if (!parts?.length) parts = [{ t: `Just open or look at it: ${s.t}`, min: 2, wait: 0, done: false }, { ...s, done: false }];
+    const i = t.steps.indexOf(s);
+    if (i < 0 || !state.items.includes(t)) return; // it changed while we waited
+    if (!parts?.length) {
+      if (s.t.startsWith(LOOK)) { // already the tiniest version: don't nest it again
+        s.min = 2; t.skips = 0; t.snooze = null; save(); render();
+        toast('Just 2 minutes. Looking at it counts.'); return;
+      }
+      parts = [{ t: LOOK + s.t, min: 2, wait: 0, done: false }, { ...s, done: false }];
+    }
     t.steps.splice(i, 1, ...parts); t.skips = 0; t.snooze = null; save(); render();
     toast('Made it smaller.');
   }
@@ -495,22 +576,95 @@ ${existing}`;
     const [h, m] = (e.time || '09:00').split(':').map(Number);
     const st = parseDay(e.date); st.setHours(h, m); const en = new Date(st.getTime() + (e.dur || 60) * 60e3);
     const f = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+    const utc = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); // DTSTAMP must be UTC
     const txt = s => s.replace(/[\\;,]/g, c => '\\' + c).replace(/\n/g, '\\n');
-    const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//NeuroPlan//EN', 'BEGIN:VEVENT', `UID:${e.id}@neuroplan`, `DTSTAMP:${f(new Date())}`,
+    // Long lines must be folded (continuation lines start with a space).
+    const fold = l => { const cp = [...l], out = []; for (let i = 0; i < cp.length; i += 60) out.push((i ? ' ' : '') + cp.slice(i, i + 60).join('')); return out.join('\r\n'); };
+    const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//NeuroPlan//EN', 'BEGIN:VEVENT', `UID:${e.id}@neuroplan`, `DTSTAMP:${utc(new Date())}`,
       e.time ? `DTSTART:${f(st)}` : `DTSTART;VALUE=DATE:${e.date.replace(/-/g, '')}`, e.time ? `DTEND:${f(en)}` : '', `SUMMARY:${txt(e.title)}`,
-      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${txt(e.title)}`, 'TRIGGER:-PT60M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${txt(e.title)}`, 'TRIGGER:-PT60M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).map(fold).join('\r\n');
     download(new Blob([body], { type: 'text/calendar' }), `${e.title.replace(/[^\w]+/g, '-').slice(0, 40) || 'event'}.ics`);
   }
   function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
+
+  // ---------- talking (browser speech recognition) ----------
+  // Tap the mic and it listens straight away; words appear in the box as you speak.
+  // Falls back to typing when the browser can't do speech (e.g. Firefox).
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, listening = false, spoken = '', emptyRuns = 0, endWaiters = [];
+  const joinText = (a, b) => [a.trim(), b.trim()].filter(Boolean).join(' ');
+  // Some Android phones repeat earlier words in later results; keep the longer one instead of doubling.
+  const merge = (acc, t) => { const A = acc.toLowerCase(), T = t.toLowerCase(); return !A ? t : T.startsWith(A) ? t : A.endsWith(T) ? acc : acc + ' ' + t; };
+  function setDraft(v) {
+    state.draft = v; save();
+    const ta = $('#dumpText'); if (ta && ta.value !== v) { ta.value = v; ta.scrollTop = ta.scrollHeight; }
+  }
+  function micUI() {
+    const b = $('#micBtn'), s = $('#micStatus');
+    if (b) { b.classList.toggle('on', listening); b.setAttribute('aria-pressed', String(listening)); }
+    if (s) s.textContent = micStatusText();
+  }
+  function startListening() {
+    if (!SR) return false;
+    if (listening) return true;
+    listening = true; emptyRuns = 0; spoken = state.draft;
+    session(); micUI();
+    return true;
+  }
+  function session() {
+    let fin = '', interim = '', heard = false;
+    const r = rec = new SR();
+    r.lang = navigator.language || 'en-GB';
+    r.continuous = true; r.interimResults = true;
+    r.onresult = e => {
+      fin = ''; interim = '';
+      for (let i = 0; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript.trim(); if (!t) continue;
+        if (e.results[i].isFinal) fin = merge(fin, t); else interim = merge(interim, t);
+      }
+      heard = true;
+      setDraft(joinText(spoken, merge(fin, interim)));
+    };
+    r.onerror = e => {
+      const msg = { 'not-allowed': 'The microphone is blocked for this page. Allow it in your browser settings, or type instead.',
+        'service-not-allowed': 'Talking isn’t available here. You can type instead.',
+        'audio-capture': 'I couldn’t find a microphone. You can type instead.',
+        network: 'Talking needs an internet connection. You can type instead.' }[e.error];
+      if (msg) { listening = false; toast(msg); }
+    };
+    r.onend = () => {
+      if (rec !== r) return;
+      spoken = state.draft; // keep whatever was heard, even if it never became "final"
+      emptyRuns = heard ? 0 : emptyRuns + 1;
+      // Phones stop after a pause; keep listening until the person taps stop, but give up after a long silence.
+      if (listening && emptyRuns < 2 && !document.hidden) { try { session(); return; } catch {} }
+      if (listening && emptyRuns >= 2) toast('Paused. Tap the mic to keep talking.');
+      listening = false; rec = null; micUI();
+      endWaiters.splice(0).forEach(f => f());
+    };
+    try { r.start(); } catch { listening = false; rec = null; }
+  }
+  // Stops listening; resolves once the last words have arrived (or after 1.5 s).
+  function stopListening() {
+    if (!listening && !rec) return Promise.resolve();
+    listening = false; micUI();
+    return new Promise(res => { endWaiters.push(res); setTimeout(res, 1500); try { rec?.stop(); } catch { res(); } });
+  }
 
   // ---------- actions ----------
   const find = id => state.items.find(i => i.id === id);
   const A = {
     go: el => { closeSheet(); go(el.dataset.v); },
-    back: () => history.length > 1 ? history.back() : go('today'),
+    talk: () => {
+      closeSheet();
+      if (view === 'dump') { if (listening) stopListening(); else startListening(); return; }
+      // Start in the tap itself so the browser allows the microphone.
+      const ok = startListening(); go(ok ? 'dump' : 'dump/type');
+    },
+    cancel: async () => { await stopListening(); go('today'); },
     close: closeSheet,
     undo: () => { const u = lastUndo; $('#toast').hidden = true; lastUndo = null; u && u(); },
-    sort: () => { state.draft = $('#dumpText').value; save(); sortDump(); },
+    sort: async () => { await stopListening(); const ta = $('#dumpText'); if (ta) state.draft = ta.value; save(); sortDump(); },
     redo: () => { state.pending = null; save(); go('dump'); },
     fix: el => fixSheet(+el.dataset.i),
     setkind: el => { const i = +el.dataset.i; state.pending[i] = convert(state.pending[i], el.dataset.k); save(); closeSheet(); render(); },
@@ -525,27 +679,34 @@ ${existing}`;
     fdone: el => { closeFocus(); finishStep(find(el.dataset.id)); },
     fclose: closeFocus,
     notnow: el => {
-      const t = find(el.dataset.id); t.skips = (t.skips || 0) + 1;
+      const t = find(el.dataset.id), before = snapshot();
+      t.skips = (t.skips || 0) + 1; t.snooze = addDays(today(), 1); // "Not now" always works
       if (t.skips >= 3) {
-        sheet(`<h2>This one keeps getting moved.</h2><p class="m">That’s normal. Usually the step is too big or too vague.</p>
+        t.skips = 0; save(); render();
+        sheet(`<h2>Moved to tomorrow.</h2><p class="m">This one keeps getting moved. That’s normal: the step is usually too big or too vague.</p>
           <button class="btn p" data-a="smaller" data-id="${t.id}">Make it smaller</button>
           <button class="btn" data-a="later" data-id="${t.id}">Move it to next week</button>
           <button class="btn" data-a="park" data-id="${t.id}">Park it for now</button>
-          <button class="btn g" data-a="close">Close</button>`);
-        save(); return;
+          <button class="btn g" data-a="close">Leave it for tomorrow</button>`);
+        return;
       }
-      const before = snapshot(); t.snooze = addDays(today(), 1); save(); render(); undoable('Moved to tomorrow.', before);
+      save(); render(); undoable('Moved to tomorrow.', before);
     },
     smaller: el => { closeSheet(); makeSmaller(find(el.dataset.id)); },
     later: el => { const t = find(el.dataset.id); t.snooze = addDays(today(), 7); t.skips = 0; save(); closeSheet(); render(); toast('Moved to next week.'); },
-    park: el => { const t = find(el.dataset.id); const before = snapshot(); state.items[state.items.indexOf(t)] = { ...convert(t, 'park'), id: t.id, note: 'Parked from your plans' }; save(); closeSheet(); render(); undoable('Parked. It’s safe in Plans.', before); },
-    unpark: el => { const t = find(el.dataset.id); state.items[state.items.indexOf(t)] = { ...convert(t, 'todo'), id: t.id }; save(); closeSheet(); render(); toast('Added to your to-dos.'); },
+    // Parking keeps the steps (and what's ticked off), so un-parking picks up where you left off.
+    park: el => { const t = find(el.dataset.id); const before = snapshot(); state.items[state.items.indexOf(t)] = { ...convert(t, 'park'), id: t.id, note: 'Parked from your plans', steps: t.steps, due: t.due }; save(); closeSheet(); render(); undoable('Parked. It’s safe in Plans.', before); },
+    unpark: el => {
+      const t = find(el.dataset.id), fresh = convert(t, 'todo');
+      state.items[state.items.indexOf(t)] = { ...fresh, id: t.id, steps: t.steps?.length && !todoDone(t) ? t.steps : fresh.steps, due: t.due && t.due >= today() ? t.due : null };
+      save(); closeSheet(); render(); toast('Added to your to-dos.');
+    },
     waitdone: el => { const t = find(el.dataset.id); curStep(t).done = true; save(); render(); toast('Great, on to the next step.'); },
     waitmore: el => { const t = find(el.dataset.id); curStep(t).until = addDays(today(), 3); save(); render(); toast('I’ll ask again in 3 days.'); },
     more: () => { countToday().more = true; save(); render(); },
     habit: el => { const h = find(el.dataset.id), k = today(); h.log = h.log || {}; if (h.log[k]) delete h.log[k]; else h.log[k] = 1; save(); closeSheet(); render(); if (h.log[k]) toast('Done. That counts.'); },
     chore: el => { const c = find(el.dataset.id), k = today(); if (c.last === k) c.last = c.prev || null; else { c.prev = c.last; c.last = k; } save(); closeSheet(); render(); if (c.last === k) toast('Done. That counts.'); },
-    step: el => { const t = find(el.dataset.id), s = t.steps[+el.dataset.i]; const before = snapshot(); s.done = !s.done; if (s.done) { const ct = countToday(); if (!s.wait) ct.n++; } save(); render(); undoable(s.done ? 'Ticked off.' : 'Un-ticked.', before); },
+    step: el => { const t = find(el.dataset.id), s = t.steps[+el.dataset.i]; const before = snapshot(); s.done = !s.done; if (!s.wait) { const ct = countToday(); ct.n = Math.max(0, ct.n + (s.done ? 1 : -1)); } save(); render(); undoable(s.done ? 'Ticked off.' : 'Un-ticked.', before); },
     item: el => itemSheet(find(el.dataset.id)),
     del: el => { const before = snapshot(); state.items = state.items.filter(i => i.id !== el.dataset.id); save(); closeSheet(); if (view === 'p') go('plans'); else render(); undoable('Removed.', before); },
     ics: el => ics(find(el.dataset.id)),
@@ -555,15 +716,17 @@ ${existing}`;
   };
   const C = {
     draft: el => { state.draft = el.value; save(); },
-    rename: el => { const it = state.pending[+el.dataset.i]; it.title = el.value.trim().slice(0, 120) || it.title; save(); render(); },
+    rename: el => { const i = +el.dataset.i, it = state.pending[i]; it.title = cap1(el.value.trim().slice(0, 120)) || it.title; save(); render(); fixSheet(i); },
     'ai-on': el => { state.ai.enabled = el.checked; save(); render(); },
     'ai-key': el => { const v = el.value.trim(); if (v && !/^sk-ant-/.test(v)) { toast('That doesn’t look like a Claude key (they start with sk-ant-).'); return; } state.ai.key = v; save(); render(); toast('Key saved on this phone.'); },
     import: async el => {
       try {
         const s = JSON.parse(await el.files[0].text());
-        if (s.v !== 2 || !Array.isArray(s.items)) throw 0;
-        const key = state.ai.key; state = { ...defaults(), ...s, ai: { ...defaults().ai, ...(s.ai || {}), key } }; save(); render(); toast('Backup loaded.');
+        if (!s || s.v !== 2 || !Array.isArray(s.items)) throw 0;
+        const key = state.ai.key, clean = sanitizeState(s); // rebuilt field by field: a bad file can't break the app
+        state = { ...clean, ai: { ...clean.ai, key } }; save(); render(); toast(`Backup loaded (${state.items.length} things).`);
       } catch { toast('That file isn’t a NeuroPlan backup.'); }
+      finally { el.value = ''; } // so the same file can be picked again
     },
   };
   document.addEventListener('click', e => {
@@ -571,10 +734,19 @@ ${existing}`;
     if (e.target.id === 'sheet') closeSheet();
   });
   document.addEventListener('change', e => { const el = e.target.closest('[data-change]'); if (el && C[el.dataset.change]) C[el.dataset.change](el); });
-  document.addEventListener('input', e => { if (e.target.id === 'dumpText') { state.draft = e.target.value; save(); } });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheet(); } });
+  document.addEventListener('input', e => {
+    if (e.target.id !== 'dumpText') return;
+    if (listening) stopListening(); // typing takes over from talking
+    state.draft = e.target.value; save();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheet(); closeFocus(); } });
   window.addEventListener('hashchange', route);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); }); // new day when you come back
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { stopListening(); return; }
+    if (view !== 'dump') render(); // new day when you come back
+  });
+  // A new day starts at midnight even if the app stays open.
+  setInterval(() => { if (today() !== renderedDay && view !== 'dump' && $('#sheet').hidden && $('#focus').hidden) render(); }, 60e3);
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   route();

@@ -1,4 +1,4 @@
-/* NeuroPlan v1.0. Calm, one-thing-at-a-time design. Follows the phone's light/dark setting. */
+/* NeuroPlan v1.1. Calm, one-thing-at-a-time design. Follows the phone's light/dark setting. */
 :root {
   --bg: #f6f4ef; --s: #ffffff; --t: #1f2a2e; --m: #5e6e72; --l: #e6e2d9;
   --a: #2f7d74; --ai: #ffffff; --as: #e3f0ec;
@@ -38,6 +38,11 @@ a { color: var(--a); }
 
 /* Big round talk button */
 .bigmic { width: 150px; height: 150px; border-radius: 50%; border: 0; background: var(--a) var(--micsvg) center / 56px no-repeat; box-shadow: 0 10px 30px rgba(47,125,116,.35); margin: 34px auto 18px; display: block; }
+.bigmic.sm { width: 96px; height: 96px; background-size: 40px; margin: 18px auto 6px; }
+.bigmic.on { box-shadow: 0 0 0 10px var(--as); animation: listen 1.4s ease-in-out infinite; }
+@keyframes listen { 50% { box-shadow: 0 0 0 18px var(--as); } }
+@media (prefers-reduced-motion: reduce) { .bigmic.on { animation: none; } }
+#micStatus { margin: 0 0 12px; }
 
 /* Bottom nav */
 .nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-around; align-items: center; background: var(--bg); border-top: 1px solid var(--l); padding: 8px 6px calc(10px + env(safe-area-inset-bottom)); z-index: 5; }
@@ -129,4 +134,5 @@ details.park summary { color: var(--m); padding: 10px 2px; cursor: pointer; }
 .toast button { background: none; border: 0; color: inherit; font-weight: 700; text-decoration: underline; }
 .link { align-self: flex-start; }
 .center .link { align-self: center; }
-.toast span { white-space: nowrap; }
+.toast span { overflow-wrap: anywhere; }
+.toast button { white-space: nowrap; flex: none; }
