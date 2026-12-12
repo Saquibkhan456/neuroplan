@@ -1,6 +1,6 @@
 // Offline support. Only ever talks to this app's own files; nothing else.
-const CACHE = 'neuroplan-v1.3';
-const FILES = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest',
+const CACHE = 'neuroplan-v1.4';
+const FILES = ['./', './index.html', './styles.css', './app.js', './native.js', './manifest.webmanifest',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 
 self.addEventListener('install', e => {

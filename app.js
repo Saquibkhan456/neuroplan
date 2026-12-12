@@ -1,4 +1,4 @@
-// NeuroPlan v1.3: say what's on your mind, the app sorts it, you see one thing at a time.
+// NeuroPlan v1.4: say what's on your mind, the app sorts it, you see one thing at a time.
 // All data stays in this browser (localStorage). The AI is off unless you turn it on and add your own key.
 (() => {
   'use strict';
@@ -11,13 +11,14 @@
     ai: { enabled: false, key: '', inTok: 0, outTok: 0 },
     // When the person is around. Only used to give steps a time for calendar reminders.
     day: { set: false, start: '07:00', end: '22:00', workStart: '09:00', workEnd: '17:30', workDays: [1, 2, 3, 4, 5], lunchStart: '12:30', lunchEnd: '13:00' },
-    calDay: '', loopAdded: false, // last day reminders were added; whether the daily "plan my day" reminder exists
+    calDay: '', loopAdded: false, nudges: false, // nudges = Android app notifications are on // last day reminders were added; whether the daily "plan my day" reminder exists
   });
   let state = (() => {
     try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v === 2) return { ...defaults(), ...s, ai: { ...defaults().ai, ...(s.ai || {}) } }; } catch {}
     return defaults();
   })();
-  const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+  const save = () => { localStorage.setItem(KEY, JSON.stringify(state)); window.NPNative?.changed(); }; // the Android app re-plans its nudges
+  const NATIVE = !!window.NPNative; // running as the Android app (see native.js)
   // Safety: wipe the API key left behind by the old version (v0.5), so the key lives in one place only.
   try { const old = JSON.parse(localStorage.getItem('neuroplan.v1')); if (old?.ai?.key) { old.ai.key = ''; old.ai.enabled = false; localStorage.setItem('neuroplan.v1', JSON.stringify(old)); } } catch {}
 
@@ -126,7 +127,7 @@
         if (out.workEnd <= out.workStart) { out.workStart = dd.workStart; out.workEnd = dd.workEnd; }
         return out;
       })(),
-      calDay: isDay(s.calDay) ? s.calDay : '', loopAdded: !!s.loopAdded,
+      calDay: isDay(s.calDay) ? s.calDay : '', loopAdded: !!s.loopAdded, nudges: !!s.nudges,
     };
   }
   state = sanitizeState(state); save();
@@ -167,7 +168,7 @@
   const WINDOW = { phone: [9 * 60, 17 * 60], out: [8 * 60 + 30, 20 * 60] };
   function planDay(k) {
     const D = state.day, isToday = k === today(), now = new Date();
-    const from = isToday ? Math.ceil((now.getHours() * 60 + now.getMinutes() + 5) / 5) * 5 : 0;
+    const from = isToday ? Math.ceil((now.getHours() * 60 + now.getMinutes() + 5) / 5) * 5 : toMin(D.start) + 15; // other days: after the morning nudge
     const dayEnd = toMin(D.end), busy = [], plan = [];
     const workDay = D.workDays.includes(parseDay(k).getDay());
     if (workDay) busy.push([toMin(D.workStart), toMin(D.workEnd)]);
@@ -347,9 +348,9 @@
     const list = shown.length || done.length ? `<p class="sub">Today’s small things</p><div>${shown.map(r => r.html).join('')}</div>
       ${hiddenN > 0 ? `<button class="link" data-a="go" data-v="routines">+ ${hiddenN} more, no rush</button>` : ''}
       ${done.length ? `<details class="park"><summary>Done today (${done.length}) ✓</summary>${done.map(r => r.html).join('')}</details>` : ''}` : '';
-    const reminded = state.calDay === k;
+    const reminded = NATIVE ? state.nudges : state.calDay === k;
     const actions = `<div class="duo"><button class="btn" data-a="quick">I have some time</button>${reminded ? '' : `<button class="btn" data-a="plan">Remind me today</button>`}</div>
-      ${reminded ? `<p class="m small remind">✓ Today’s reminders are in your calendar. <button class="link inline" data-a="plan">See them</button></p>` : ''}`;
+      ${reminded ? `<p class="m small remind">✓ ${NATIVE ? 'Nudges are on.' : 'Today’s reminders are in your calendar.'} <button class="link inline" data-a="plan">See them</button></p>` : ''}`;
     return `<p class="date">${WDL[d.getDay()]}</p>${top}${actions}${list}`;
   }
 
@@ -417,14 +418,16 @@
       </div>
       <div class="box"><h2>Reminders</h2><p class="m small">${esc(dayLine())}</p>
         <button class="btn" data-a="day">Change my hours</button>
-        <button class="btn g" data-a="loop">Add the daily “set reminders” nudge again</button>
+        ${NATIVE ? `<label class="toggle"><input type="checkbox" ${state.nudges ? 'checked' : ''} data-change="nudges"><span><b>Nudges</b><br><small>A gentle buzz for each planned thing</small></span></label>
+          ${state.nudges ? `<button class="btn g" data-a="ntest">Send a test nudge (in 10 seconds)</button>` : ''}`
+        : `<button class="btn g" data-a="loop">Add the daily “set reminders” nudge again</button>`}
       </div>
       <div class="box"><h2>Backup</h2><p class="m small">Saves everything except your key to a file.</p>
         <button class="btn" data-a="export">Save a backup file</button>
         <label class="btn">Load a backup file<input type="file" accept="application/json" data-change="import" hidden></label>
       </div>
       <div class="box"><h2>Start fresh</h2><button class="btn danger" data-a="reset">Erase everything on this phone</button></div>
-      <p class="m small">NeuroPlan v1.3</p>`;
+      <p class="m small">NeuroPlan v1.4</p>`;
   }
 
   // ---------- sheets, focus, toast ----------
@@ -567,10 +570,11 @@
     const rows = plan.map(p => `<div class="prow"><span class="ptime">${niceTime(toHM(p.at))}</span><div><b>${esc(p.title)}</b>
       <small>${esc([`${p.min} min`, p.note].filter(Boolean).join(' · '))}</small></div></div>`).join('');
     sheet(`<h2>${plan.length ? 'Your nudges for today' : 'Nothing to nudge about today'}</h2>
-      ${plan.length ? `<p class="m small">Your phone buzzes at each time.</p><div class="plan">${rows}</div>` : `<p class="m small">Nothing is due, or there’s no free time left today.</p>`}
+      ${plan.length ? `<p class="m small">${NATIVE && state.nudges ? 'Your phone buzzes at each time. This updates by itself when things change.' : 'Your phone buzzes at each time.'}</p><div class="plan">${rows}</div>` : `<p class="m small">Nothing is due, or there’s no free time left today.</p>`}
       ${left.length ? `<p class="m small">${left.length} more didn’t fit. That’s fine, they’ll wait.</p>` : ''}
-      ${!state.loopAdded ? `<p class="m small">Also adds a daily ${niceTime(state.day.start)} nudge to set the next day’s reminders.</p>` : ''}
-      ${plan.length || !state.loopAdded ? `${state.calDay === today() ? `<button class="btn" data-a="remind">Add again (only if things changed)</button>` : `<button class="btn p" data-a="remind">Add to my calendar</button>`}` : ''}
+      ${!NATIVE && !state.loopAdded ? `<p class="m small">Also adds a daily ${niceTime(state.day.start)} nudge to set the next day’s reminders.</p>` : ''}
+      ${NATIVE ? (state.nudges ? '' : `<button class="btn p" data-a="remind">Turn on nudges</button><p class="m small">Every day, from now on. A gentle buzz at each time, with Start, Done and “In 30 min”.</p>`)
+        : plan.length || !state.loopAdded ? `${state.calDay === today() ? `<button class="btn" data-a="remind">Add again (only if things changed)</button>` : `<button class="btn p" data-a="remind">Add to my calendar</button>`}` : ''}
       <button class="link quiet" data-a="day">${esc(dayLine())} · change</button>
       <button class="btn g" data-a="close">Close</button>`);
   }
@@ -823,6 +827,7 @@ ${existing}`;
     return new Blob([lines.filter(Boolean).map(fold).join('\r\n')], { type: 'text/calendar' });
   }
   function ics(e) {
+    if (NATIVE) { if (state.nudges) toast('I’ll nudge you an hour before.'); else { closeSheet(); planSheet(); } return; }
     download(buildIcs([{ uid: e.id, date: e.date, time: e.time, min: e.dur || 60, title: e.title, alarm: 60 }]),
       `${e.title.replace(/[^\w]+/g, '-').slice(0, 40) || 'event'}.ics`);
   }
@@ -840,7 +845,13 @@ ${existing}`;
     ];
     return { title: `${p.min} min · ${p.title}`, desc: lines.filter(Boolean).join('\n') };
   }
-  function exportDay() {
+  async function exportDay() {
+    if (NATIVE) {
+      if (!(await window.NPNative.turnOn())) { toast('Notifications are off for NeuroPlan. You can allow them in your phone’s settings.'); return; }
+      state.nudges = true; state.calDay = today(); save(); closeSheet(); render();
+      toast('Nudges are on. Tap one to start, or “In 30 min” if now’s not good.');
+      return;
+    }
     const k = today(), { plan } = planDay(k);
     const evs = plan.map(p => ({ uid: `${p.id}-${k}-${toHM(p.at).replace(':', '')}`, date: k, time: toHM(p.at), min: p.min, ...eventText(p), alarm: 0 }));
     const withLoop = !state.loopAdded;
@@ -1011,6 +1022,7 @@ ${existing}`;
     ics: el => ics(find(el.dataset.id)),
     plan: () => planSheet(),
     remind: () => exportDay(),
+    ntest: () => window.NPNative.test().then(() => toast('A test nudge is coming in 10 seconds.')).catch(() => toast('Couldn’t send a test nudge.')),
     day: () => daySheet(false),
     wday: el => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-pressed', String(on)); },
     daysave: el => {
@@ -1025,7 +1037,11 @@ ${existing}`;
     },
     loop: () => { download(buildIcs([loopEvent()]), 'neuroplan-daily-nudge.ics'); state.loopAdded = true; save(); toast('Open the downloaded file and add it to your calendar.'); },
     'ai-forget': () => { state.ai = { ...state.ai, enabled: false, key: '' }; save(); render(); toast('Key removed from this phone.'); },
-    export: () => download(new Blob([JSON.stringify({ ...state, ai: { ...state.ai, key: '' } }, null, 2)], { type: 'application/json' }), `neuroplan-backup-${today()}.json`),
+    export: () => {
+      const text = JSON.stringify({ ...state, ai: { ...state.ai, key: '' } }, null, 2), name = `neuroplan-backup-${today()}.json`;
+      if (NATIVE) window.NPNative.shareFile(name, text).catch(() => toast('Couldn’t save the backup.'));
+      else download(new Blob([text], { type: 'application/json' }), name);
+    },
     reset: () => { if (confirm('Erase everything on this phone? This can’t be undone unless you have a backup.')) { localStorage.removeItem(KEY); state = defaults(); go('today'); render(); } },
   };
   const C = {
@@ -1033,6 +1049,10 @@ ${existing}`;
     rename: el => { const i = +el.dataset.i, it = state.pending[i]; it.title = cap1(el.value.trim().slice(0, 120)) || it.title; save(); render(); fixSheet(i); },
     'habit-time': el => { const h = find(el.dataset.id); if (!h) return; h.time = isTime(el.value) ? el.value : null; save(); render(); },
     'ai-on': el => { state.ai.enabled = el.checked; save(); render(); },
+    nudges: async el => {
+      if (el.checked && !(await window.NPNative.turnOn())) { el.checked = false; toast('Notifications are off for NeuroPlan. You can allow them in your phone’s settings.'); return; }
+      state.nudges = el.checked; save(); render(); toast(el.checked ? 'Nudges are on.' : 'Nudges are off. Nothing will buzz.');
+    },
     'ai-key': el => { const v = el.value.trim(); if (v && !/^sk-ant-/.test(v)) { toast('That doesn’t look like a Claude key (they start with sk-ant-).'); return; } state.ai.key = v; save(); render(); toast('Key saved on this phone.'); },
     import: async el => {
       try {
@@ -1063,6 +1083,32 @@ ${existing}`;
   // A new day starts at midnight even if the app stays open.
   setInterval(() => { if (today() !== renderedDay && view !== 'dump' && $('#sheet').hidden && $('#focus').hidden) render(); }, 60e3);
 
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Hooks for the Android app (native.js): notifications call these.
+  if (NATIVE) window.NP = {
+    get state() { return state; }, planDay, eventText, today, addDays, toHM, toast,
+    go: v => { closeSheet(); closeFocus(); if (location.hash !== '#' + v) go(v); },
+    // Tapping a nudge shows the thing; Start opens the timer; Done ticks it off (with Undo).
+    showById: id => { const it = find(id); if (!it) return; if (it.kind === 'todo') return; itemSheet(it); },
+    startById: id => {
+      const it = find(id); if (!it) return;
+      if (it.kind === 'todo') { if (!curStep(it)?.wait) openFocus(it); return; }
+      if (it.kind === 'habit') startFocus({ type: 'habit', id: it.id, title: it.tiny ? `${it.title}: ${it.tiny}` : it.title, sub: 'The tiny version counts', min: 10 }, 10);
+      if (it.kind === 'chore') startFocus({ type: 'chore', id: it.id, title: it.enough ? `${it.title}: just ${it.enough}` : it.title, sub: 'Any amount counts', min: 15 }, 15);
+    },
+    doneById: id => {
+      const it = find(id); if (!it) return;
+      if (it.kind === 'todo') { if (curStep(it)) finishStep(it); return; }
+      if (it.kind === 'habit' && !it.log?.[today()]) completePick({ type: 'habit', id }, false);
+      if (it.kind === 'chore' && it.last !== today()) completePick({ type: 'chore', id }, false);
+    },
+    // Back button: close whatever is on top. Returns true if something was closed.
+    back: () => {
+      if (!$('#focus').hidden) { closeFocus(); quick = null; return true; }
+      if (!$('#sheet').hidden) { closeSheet(); return true; }
+      return false;
+    },
+  };
+  if (NATIVE) window.NPNative.reschedule();
+  if (!NATIVE && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   route();
 })();

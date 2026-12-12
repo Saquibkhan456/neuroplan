@@ -1,4 +1,4 @@
-# NeuroPlan v1.3
+# NeuroPlan v1.4
 
 Say what's on your mind. NeuroPlan sorts it into **habits, chores, to-dos, appointments and parked ideas**, then shows you **one thing at a time**.
 
@@ -17,6 +17,13 @@ Tap **Remind me today**. NeuroPlan gives today's things a time in your free gaps
 - Each calendar reminder reads like a calm coach: "5 min · Find your old passport", with "Just 5 minutes. You can stop after.", why it matters, and a link back to the app.
 - Reminders already in your calendar don't move if your plans change. Tap "Add again" only if things changed a lot.
 - A website can't buzz your phone by itself while it's closed; the phone calendar does it for now. A native Android app with real notifications is planned.
+
+## Android app (v1.4)
+The same app, packaged for Android with real notifications (`native.js` does nothing in a normal browser).
+- **Nudges**: turn them on once. Each planned thing buzzes at its time with **Start**, **Done** and **In 30 min**. The plan updates by itself whenever something changes or you open the app, covering today and tomorrow, plus a gentle "Good morning" for the rest of the week and a reminder an hour before appointments.
+- **Talking** uses Android's own speech recognizer.
+- **Backups** go through the share menu (Drive, Files, email).
+- The Android project lives outside this repo (Capacitor 9). Its data is separate from the website's: move it with Save a backup file → Load a backup file.
 
 ## I have some time
 Got a gap? Tap **I have some time**, pick 5, 15 or 30 minutes (and at work / at home / out). NeuroPlan picks **one** thing that fits: a step with a deadline coming, one you've put off, a chore's "enough" version, any step that fits, a habit's tiny version, or just the first few minutes of something bigger. You can ask for something else twice at most. Start runs a timer; when you're done and time is left, it offers another small one or a breather.
