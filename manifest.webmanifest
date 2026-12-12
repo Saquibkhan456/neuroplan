@@ -1,7 +1,7 @@
 {
   "name": "NeuroPlan",
   "short_name": "NeuroPlan",
-  "description": "A calm, offline planner that breaks big things into small steps and finds time for them.",
+  "description": "Say what’s on your mind. NeuroPlan sorts it into habits, chores, to-dos and appointments, and shows you one thing at a time.",
   "start_url": "./index.html#today",
   "scope": "./",
   "display": "standalone",

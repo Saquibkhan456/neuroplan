@@ -7,8 +7,8 @@
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>NeuroPlan</title>
-  <meta name="description" content="A calm, offline planner that breaks big things into small steps and finds time for them.">
-  <meta name="theme-color" content="#2f7d74" media="(prefers-color-scheme: light)">
+  <meta name="description" content="Say what's on your mind. NeuroPlan sorts it into habits, chores, to-dos and appointments, and shows you one thing at a time.">
+  <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121615" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -16,13 +16,14 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <a class="sr skip" href="#main">Skip to content</a>
   <main id="main" tabindex="-1"></main>
 
-  <nav class="nav" aria-label="Main">
-    <button data-a="nav" data-v="today">Today</button>
-    <button class="cap" data-a="capture" aria-label="Capture a thought"><span aria-hidden="true">+</span></button>
-    <button data-a="nav" data-v="library">Library<b id="inboxBadge" class="count"></b></button>
+  <nav id="nav" class="nav" aria-label="Main" hidden>
+    <button data-a="go" data-v="today">Today</button>
+    <button data-a="go" data-v="plans">Plans</button>
+    <button class="mic" data-a="go" data-v="dump" aria-label="Brain dump: say or type what's on your mind"></button>
+    <button data-a="go" data-v="routines">Routines</button>
+    <button data-a="go" data-v="settings">Settings</button>
   </nav>
 
   <div id="sheet" class="sheet" hidden><div class="sheet-body" role="dialog" aria-modal="true"></div></div>
