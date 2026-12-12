@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- Security: the app may only load its own files and may only talk to itself and Anthropic's API. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.anthropic.com; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>NeuroPlan</title>
+  <meta name="description" content="A calm, offline planner that breaks big things into small steps and finds time for them.">
+  <meta name="theme-color" content="#2f7d74" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121615" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="sr skip" href="#main">Skip to content</a>
+  <main id="main" tabindex="-1"></main>
+
+  <nav class="nav" aria-label="Main">
+    <button data-a="nav" data-v="today">Today</button>
+    <button class="cap" data-a="capture" aria-label="Capture a thought"><span aria-hidden="true">+</span></button>
+    <button data-a="nav" data-v="library">Library<b id="inboxBadge" class="count"></b></button>
+  </nav>
+
+  <div id="sheet" class="sheet" hidden><div class="sheet-body" role="dialog" aria-modal="true"></div></div>
+  <div id="focus" class="focus" hidden></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <noscript>NeuroPlan needs JavaScript turned on.</noscript>
+  <script src="app.js"></script>
+</body>
+</html>
