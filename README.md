@@ -11,6 +11,6 @@ Say what's on your mind. NeuroPlan sorts it into **habits, chores, to-dos, appoi
 
 ## Privacy and safety
 - Everything is stored only in this browser on your phone.
-- The AI is **off** by default. Turn it on in Settings with your own Claude API key. The key stays on the phone and is never in backups or in this repo.
+- The AI is off by default. Turn it on in Settings with your own Claude API key. The key stays on the phone and is never in backups or in this repo.
 - The page may only talk to itself and `api.anthropic.com` (Content-Security-Policy).
 - Models: Sonnet sorts brain dumps; Haiku makes stuck steps smaller.
