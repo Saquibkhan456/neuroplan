@@ -74,16 +74,21 @@
   // Everything that should buzz in the next week, worked out fresh from the current plan.
   function buildList() {
     const np = NP(), s = np.state, out = [], now = Date.now();
-    const k0 = np.today();
+    const k0 = np.today(), snoozed = new Set(laters().map(l => l.extra?.id).filter(Boolean)); // "In 30 min" replaces the planned nudge
+    const AGAIN = 20 * 60e3; // one gentle second nudge if the first one was missed
     for (let d = 0; d < 7; d++) {
       const k = np.addDays(k0, d);
       if (d < 2) { // today and tomorrow: each planned thing gets its own nudge
         const { plan } = np.planDay(k);
-        for (const p of plan) {
-          const when = at(k, np.toHM(p.at)); if (when <= now) continue;
+        plan.forEach((p, i) => {
+          const when = at(k, np.toHM(p.at)); if (when <= now || snoozed.has(p.id)) return;
           const { title, desc } = np.eventText(p);
           out.push({ at: when, title, body: bodyOf(desc), extra: { id: p.id, kind: p.kind }, actions: true });
-        }
+          // Missed it? Ask once more 20 minutes later, unless the next thing is about to start. Doing it cancels this.
+          const again = new Date(when.getTime() + AGAIN), next = plan[i + 1] ? at(k, np.toHM(plan[i + 1].at)) : null;
+          if ((!next || next - again >= 5 * 60e3) && again < at(k, s.day.end))
+            out.push({ at: again, title: `Still a good time? ${title}`, body: 'No pressure. Start now, or pick another time.', extra: { id: p.id, kind: p.kind }, actions: true });
+        });
         const first = plan.find(p => at(k, np.toHM(p.at)) > now);
         const morning = at(k, s.day.start);
         if (plan.length && morning > now) out.push({ at: morning, title: 'Good morning',
@@ -98,7 +103,7 @@
       if (when > now && when - now < 8 * 864e5) out.push({ at: when, title: e.time ? `In an hour: ${e.title}` : `Today: ${e.title}`, body: e.time ? `At ${niceT(e.time)}.` : '', extra: { id: e.id, kind: 'event' } });
     }
     for (const l of laters()) out.push({ at: new Date(l.at), title: l.title, body: l.body, extra: l.extra || {}, actions: true });
-    return out.sort((a, b) => a.at - b.at).slice(0, 60);
+    return out.sort((a, b) => a.at - b.at).slice(0, 80);
   }
   async function reschedule() {
     const np = NP(); if (!np) return;

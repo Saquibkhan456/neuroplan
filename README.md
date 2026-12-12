@@ -1,4 +1,4 @@
-# NeuroPlan v1.4
+# NeuroPlan v1.6
 
 Say what's on your mind. NeuroPlan sorts it into **habits, chores, to-dos, appointments and parked ideas**, then shows you **one thing at a time**.
 
@@ -24,6 +24,20 @@ The same app, packaged for Android with real notifications (`native.js` does not
 - **Talking** uses Android's own speech recognizer.
 - **Backups** go through the share menu (Drive, Files, email).
 - The Android project lives outside this repo (Capacitor 9). Its data is separate from the website's: move it with Save a backup file → Load a backup file.
+
+## Quick things (v1.5)
+Say one short thing and it's saved straight away, with one line saying where it went (and Undo). No review screen.
+- "Add milk and eggs to groceries", "grocery list: rice, tomatoes", "we're out of bin bags" → the **Groceries list** (Plans → Lists). Tick things off in the shop. "I have some time → Out" offers your lists.
+- "Remind me to reply to Sam at 6", "remind me to take the bins out in 20 minutes" → a **reminder at that exact time** (a nudge in the Android app, a calendar alarm on the website). It also shows on Today.
+- "Remind me to call the bank tomorrow" → saved for tomorrow and planned into a free slot.
+- "Reply to my friend" → a 5-minute quick win for the next gap.
+- A longer ramble with several things still goes to "Does this look right?".
+
+## Built for hard days (v1.6)
+- **Second nudge.** Missed a nudge? One gentle "Still a good time?" comes 20 minutes later, then it stays quiet. Doing it, or tapping In 30 min, cancels it. (On the website, each calendar event gets a second alarm.)
+- **Fresh start.** "Rough day? Fresh start" at the bottom of Today moves everything to tomorrow and stops nudges for today. Undo, or "Actually, I'm back", brings it all back.
+- **Talk and done.** Tap the mic, say one short thing, stop. It saves by itself a moment later (with Undo). Tap the mic during "Saving…" to keep talking. Longer rambles still wait for you to tap Done.
+- **Energy.** "I have some time" asks if your energy is okay or low. Low only offers tiny, no-call things, or "just look at it" for 2 minutes.
 
 ## I have some time
 Got a gap? Tap **I have some time**, pick 5, 15 or 30 minutes (and at work / at home / out). NeuroPlan picks **one** thing that fits: a step with a deadline coming, one you've put off, a chore's "enough" version, any step that fits, a habit's tiny version, or just the first few minutes of something bigger. You can ask for something else twice at most. Start runs a timer; when you're done and time is left, it offers another small one or a breather.

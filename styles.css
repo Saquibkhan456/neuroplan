@@ -2,7 +2,7 @@
 :root {
   --bg: #f6f4ef; --s: #ffffff; --t: #1f2a2e; --m: #5e6e72; --l: #e6e2d9;
   --a: #2f7d74; --ai: #ffffff; --as: #e3f0ec;
-  --habit: #2f7d74; --chore: #c29a3e; --todo: #5b7fb8; --event: #b86b5b; --park: #9aa3a6;
+  --habit: #2f7d74; --chore: #c29a3e; --todo: #5b7fb8; --event: #b86b5b; --list: #8a6bb8; --park: #9aa3a6;
   --danger: #a8402f; --shadow: 0 1px 6px rgba(0,0,0,.05);
   color-scheme: light dark;
   --micsvg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z'/%3E%3C/svg%3E");
@@ -61,7 +61,7 @@ textarea:focus, input:focus { outline: 2px solid var(--a); outline-offset: 1px; 
 .grp { margin-top: 14px; }
 .grp h3 { margin: 0 0 6px; font-size: .76rem; letter-spacing: .07em; text-transform: uppercase; color: var(--m); display: flex; align-items: center; gap: 8px; }
 .grp h3 i, .kdot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
-.k-habit { background: var(--habit); } .k-chore { background: var(--chore); } .k-todo { background: var(--todo); } .k-event { background: var(--event); } .k-park { background: var(--park); }
+.k-habit { background: var(--habit); } .k-chore { background: var(--chore); } .k-todo { background: var(--todo); } .k-event { background: var(--event); } .k-list { background: var(--list); } .k-park { background: var(--park); }
 .row { display: block; width: 100%; text-align: left; background: var(--s); border: 0; border-radius: 14px; padding: 10px 14px; margin-bottom: 6px; box-shadow: var(--shadow); }
 .row b { font-weight: 600; display: block; }
 .row small { display: block; color: var(--m); font-size: .85rem; }
@@ -154,3 +154,9 @@ details.park summary { color: var(--m); padding: 10px 2px; cursor: pointer; }
 .card .why { margin-top: 2px; }
 /* While a sheet is open, show messages at the top so they never cover its buttons */
 .sheet:not([hidden]) ~ .toast { top: calc(16px + env(safe-area-inset-top)); bottom: auto; }
+/* A list: add box on top, tick items off */
+.addrow { display: flex; gap: 8px; margin: 8px 0 12px; }
+.addrow input { flex: 1; min-width: 0; font: inherit; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--l); background: var(--s); color: inherit; }
+.addrow .btn { width: auto; margin: 0; padding: 0 18px; }
+/* "Rough day? Fresh start" sits quietly at the bottom of Today */
+main > .link.quiet[data-a="rest"] { display: block; margin: 24px auto 8px; }
