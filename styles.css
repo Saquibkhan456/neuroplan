@@ -1,4 +1,4 @@
-/* NeuroPlan v1.1. Calm, one-thing-at-a-time design. Follows the phone's light/dark setting. */
+/* NeuroPlan v1.2. Calm, one-thing-at-a-time design. Follows the phone's light/dark setting. */
 :root {
   --bg: #f6f4ef; --s: #ffffff; --t: #1f2a2e; --m: #5e6e72; --l: #e6e2d9;
   --a: #2f7d74; --ai: #ffffff; --as: #e3f0ec;
@@ -134,6 +134,18 @@ details.park summary { color: var(--m); padding: 10px 2px; cursor: pointer; }
 .toast button { background: none; border: 0; color: inherit; font-weight: 700; text-decoration: underline; }
 .link { align-self: flex-start; }
 .center .link { align-self: center; }
+/* Reminders */
+.remind { margin: 12px 2px 0; }
+.link.inline { padding: 0 2px; font-size: inherit; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.two .field { margin: 6px 0; }
+.plan { margin: 10px 0 4px; }
+.prow { display: flex; gap: 14px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--l); }
+.prow:last-child { border-bottom: 0; }
+.ptime { flex: none; width: 72px; font-weight: 700; color: var(--a); font-variant-numeric: tabular-nums; }
+.prow b { display: block; font-weight: 600; }
+.prow small { color: var(--m); font-size: .85rem; }
 .link.quiet { align-self: center; color: var(--m); font-weight: 500; font-size: .9rem; }
 .toast span { overflow-wrap: anywhere; }
 .toast button { white-space: nowrap; flex: none; }
+.sheet-body .link.quiet { display: block; margin: 8px auto 0; text-align: center; }

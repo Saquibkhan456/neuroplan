@@ -1,4 +1,4 @@
-# NeuroPlan v1.1
+# NeuroPlan v1.2
 
 Say what's on your mind. NeuroPlan sorts it into **habits, chores, to-dos, appointments and parked ideas**, then shows you **one thing at a time**.
 
@@ -8,6 +8,13 @@ Say what's on your mind. NeuroPlan sorts it into **habits, chores, to-dos, appoi
 - **Appointments**: one tap to add to your phone calendar.
 - **Parked**: ideas and worries, saved and kept out of your day.
 - 3 things done = a good day.
+
+## Nudges (reminders)
+Tap **Remind me today**. NeuroPlan gives today's things a time in your free gaps and adds them to your phone calendar, with an alarm at each one: the next step of your top 3 to-dos, habits due today and up to 2 chores. Your work hours, appointments and habits with a fixed time are kept free.
+- The first time, it asks once when you're awake and when you work.
+- The first time, it also adds a daily reminder at the start of your day ("set today's reminders") so the routine keeps itself going.
+- Reminders already in your calendar don't move if your plans change. Tap "Add again" only if things changed a lot.
+- A website can't buzz your phone by itself while it's closed; the phone calendar does it for now. A native Android app with real notifications is planned.
 
 ## Talking
 Tap the mic and just talk: it starts listening straight away and your words appear as you speak. Tap again (or Done) to stop. Long silences pause it. Works in Chrome, Edge and Safari; in browsers without speech support (e.g. Firefox) you type instead.

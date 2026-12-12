@@ -1,4 +1,4 @@
-// NeuroPlan v1.1: say what's on your mind, the app sorts it, you see one thing at a time.
+// NeuroPlan v1.2: say what's on your mind, the app sorts it, you see one thing at a time.
 // All data stays in this browser (localStorage). The AI is off unless you turn it on and add your own key.
 (() => {
   'use strict';
@@ -9,6 +9,9 @@
     v: 2, items: [], draft: '', draftAt: 0, pending: null, pendingNote: '',
     today: { day: '', n: 0, more: false },
     ai: { enabled: false, key: '', inTok: 0, outTok: 0 },
+    // When the person is around. Only used to give steps a time for calendar reminders.
+    day: { set: false, start: '07:00', end: '22:00', workStart: '09:00', workEnd: '17:30', workDays: [1, 2, 3, 4, 5] },
+    calDay: '', loopAdded: false, // last day reminders were added; whether the daily "plan my day" reminder exists
   });
   let state = (() => {
     try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v === 2) return { ...defaults(), ...s, ai: { ...defaults().ai, ...(s.ai || {}) } }; } catch {}
@@ -85,7 +88,7 @@
         const log = {};
         if (x.log && typeof x.log === 'object') for (const k of Object.keys(x.log)) if (isDay(k) && x.log[k]) log[k] = 1;
         const days = Array.isArray(x.days) ? [...new Set(x.days.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [];
-        return { ...base, tiny: clipStr(x.tiny), anchor: clipStr(x.anchor), days, log };
+        return { ...base, tiny: clipStr(x.tiny), anchor: clipStr(x.anchor), days, log, time: isTime(x.time) ? x.time : null };
       }
       case 'chore': return { ...base, every: clampInt(x.every, 1, 365, 7), enough: clipStr(x.enough), last: dayOrNull(x.last), prev: dayOrNull(x.prev) };
       case 'todo': {
@@ -111,6 +114,15 @@
       draft: clipStr(s.draft, 20000), draftAt: num(s.draftAt),
       today: { day: isDay(t.day) ? t.day : '', n: clampInt(t.n, 0, 999, 0), more: !!t.more },
       ai: { enabled: !!ai.enabled, key: typeof ai.key === 'string' && /^sk-ant-[\w-]+$/.test(ai.key) ? ai.key : '', inTok: num(ai.inTok), outTok: num(ai.outTok), cost: num(ai.cost) },
+      day: (() => {
+        const y = s.day && typeof s.day === 'object' ? s.day : {}, dd = d.day, t = (v, f) => isTime(v) ? v : f;
+        const out = { set: !!y.set, start: t(y.start, dd.start), end: t(y.end, dd.end), workStart: t(y.workStart, dd.workStart), workEnd: t(y.workEnd, dd.workEnd),
+          workDays: Array.isArray(y.workDays) ? [...new Set(y.workDays.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort() : dd.workDays };
+        if (out.end <= out.start) { out.start = dd.start; out.end = dd.end; }
+        if (out.workEnd <= out.workStart) { out.workStart = dd.workStart; out.workEnd = dd.workEnd; }
+        return out;
+      })(),
+      calDay: isDay(s.calDay) ? s.calDay : '', loopAdded: !!s.loopAdded,
     };
   }
   state = sanitizeState(state); save();
@@ -126,16 +138,58 @@
     if (changed) save();
   }
 
-  // The one thing to show on Today.
-  function nowPick() {
-    const k = today();
+  // To-dos you could work on that day, most important first (deadline, then least put-off, then oldest).
+  function activeTodos(k) {
     const c = state.items.filter(t => t.kind === 'todo' && !todoDone(t) && !(t.snooze && t.snooze > k))
       .filter(t => { const s = curStep(t); return !(s.wait && s.until > k); });
-    c.sort((a, b) => (a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1
+    return c.sort((a, b) => (a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1
       : (a.skips || 0) - (b.skips || 0) || (a.created < b.created ? -1 : 1));
-    return c[0] || null;
   }
+  // The one thing to show on Today.
+  const nowPick = () => activeTodos(today())[0] || null;
   function countToday() { if (state.today.day !== today()) state.today = { day: today(), n: 0, more: false }; return state.today; }
+
+  // ---------- planner: give today's things a time (plain code, no AI) ----------
+  // Free time = day start to day end, minus work, appointments and habits with a fixed time.
+  // Then: up to 3 to-do steps, habits due today, up to 2 chores, each in the first gap it fits, 10 minutes apart.
+  const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const toHM = n => `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
+  const BUFFER = 10, MAX_STEPS = 3, MAX_CHORES = 2;
+  function planDay(k) {
+    const D = state.day, isToday = k === today(), now = new Date();
+    const from = isToday ? Math.ceil((now.getHours() * 60 + now.getMinutes() + 5) / 5) * 5 : 0;
+    const dayEnd = toMin(D.end), busy = [], plan = [];
+    if (D.workDays.includes(parseDay(k).getDay())) busy.push([toMin(D.workStart), toMin(D.workEnd)]);
+    for (const e of state.items) if (e.kind === 'event' && e.date === k && e.time) busy.push([toMin(e.time), toMin(e.time) + (e.dur || 60)]);
+    const habits = state.items.filter(h => h.kind === 'habit' && habitDue(h, k) && !h.log?.[k]);
+    for (const h of habits) if (h.time) {
+      busy.push([toMin(h.time), toMin(h.time) + 15]);
+      if (toMin(h.time) >= from) plan.push({ at: toMin(h.time), min: 15, title: h.title, note: h.tiny ? `Tiny version: ${h.tiny}` : '', id: h.id });
+    }
+    // Free gaps.
+    busy.sort((a, b) => a[0] - b[0]);
+    const gaps = []; let cur = Math.max(toMin(D.start), from);
+    for (const [s, e] of busy) { if (s > cur) gaps.push([cur, Math.min(s, dayEnd)]); cur = Math.max(cur, e + BUFFER); }
+    if (cur < dayEnd) gaps.push([cur, dayEnd]);
+    // What needs a time, most important first.
+    const queue = [];
+    for (const t of activeTodos(k).slice(0, MAX_STEPS)) {
+      const s = curStep(t);
+      queue.push(s.wait ? { min: 5, title: `Check: ${s.t}`, note: `Has it finished? (${t.title})`, id: t.id }
+        : { min: s.min, title: s.t, note: realSteps(t).length > 1 ? t.title : '', id: t.id });
+    }
+    for (const h of habits) if (!h.time) queue.push({ min: 10, title: h.title, note: h.tiny ? `Tiny version: ${h.tiny}` : '', id: h.id });
+    for (const c of state.items.filter(c => c.kind === 'chore' && choreDue(c) && c.last !== k).slice(0, MAX_CHORES))
+      queue.push({ min: 15, title: c.title, note: c.enough ? `${c.enough} is enough` : 'Any amount counts', id: c.id });
+    const left = [];
+    for (const q of queue) {
+      const g = gaps.find(([a, b]) => b - a >= q.min);
+      if (!g) { left.push(q); continue; }
+      plan.push({ ...q, at: g[0] }); g[0] += q.min + BUFFER;
+    }
+    plan.sort((a, b) => a.at - b.at);
+    return { plan, left };
+  }
 
   // ---------- rendering ----------
   let view = 'today', param = '';
@@ -197,7 +251,7 @@
 
   function itemHint(it) {
     switch (it.kind) {
-      case 'habit': return [it.tiny && `Tiny start: ${it.tiny}`, it.anchor, it.days?.length ? it.days.map(d => WD[d]).join(' ') : ''].filter(Boolean).join(' · ');
+      case 'habit': return [it.time && niceTime(it.time), it.tiny && `Tiny start: ${it.tiny}`, it.anchor, it.days?.length ? it.days.map(d => WD[d]).join(' ') : ''].filter(Boolean).join(' · ');
       case 'chore': return [`About every ${it.every === 1 ? 'day' : it.every + ' days'}`, it.enough && `${it.enough} is enough`].filter(Boolean).join(' · ');
       case 'todo': { const n = realSteps(it).length; return [n > 1 ? `${n} small steps` : `about ${it.steps[0]?.min || 10} min`, it.due && `by ${niceDay(it.due)}`].filter(Boolean).join(' · '); }
       case 'event': return [it.date ? cap1(niceDay(it.date)) : 'No date yet', niceTime(it.time)].filter(Boolean).join(' ');
@@ -263,7 +317,10 @@
     const list = shown.length || done.length ? `<p class="sub">Today’s small things</p><div>${shown.map(r => r.html).join('')}</div>
       ${hiddenN > 0 ? `<button class="link" data-a="go" data-v="routines">+ ${hiddenN} more, no rush</button>` : ''}
       ${done.length ? `<details class="park"><summary>Done today (${done.length}) ✓</summary>${done.map(r => r.html).join('')}</details>` : ''}` : '';
-    return `<p class="date">${WDL[d.getDay()]}</p>${top}${list}`;
+    const remind = state.calDay === k
+      ? `<p class="m small remind">✓ Today’s reminders are in your calendar. <button class="link inline" data-a="plan">See them</button></p>`
+      : `<button class="btn" data-a="plan">Remind me today</button>`;
+    return `<p class="date">${WDL[d.getDay()]}</p>${top}${remind}${list}`;
   }
 
   function vPlans() {
@@ -328,12 +385,16 @@
              <p class="m small">Stored only on this phone. Never put it in GitHub or send it to anyone.</p>`) : ''}
         ${a.inTok ? `<p class="m small">Used so far: about $${aiCost().toFixed(3)} (estimate).</p>` : ''}
       </div>
+      <div class="box"><h2>Reminders</h2><p class="m small">${esc(dayLine())}</p>
+        <button class="btn" data-a="day">Change my hours</button>
+        <button class="btn g" data-a="loop">Add the daily “set reminders” nudge again</button>
+      </div>
       <div class="box"><h2>Backup</h2><p class="m small">Saves everything except your key to a file.</p>
         <button class="btn" data-a="export">Save a backup file</button>
         <label class="btn">Load a backup file<input type="file" accept="application/json" data-change="import" hidden></label>
       </div>
       <div class="box"><h2>Start fresh</h2><button class="btn danger" data-a="reset">Erase everything on this phone</button></div>
-      <p class="m small">NeuroPlan v1.1</p>`;
+      <p class="m small">NeuroPlan v1.2</p>`;
   }
 
   // ---------- sheets, focus, toast ----------
@@ -383,9 +444,40 @@
       <button class="btn g" data-a="close">Close</button>`);
   }
 
+  // ---------- reminders: preview the day, set hours ----------
+  function dayLine() {
+    const D = state.day, w = D.workDays.join(',');
+    const days = w === '1,2,3,4,5' ? 'Mon–Fri' : !D.workDays.length ? 'no work days' : [1, 2, 3, 4, 5, 6, 0].filter(d => D.workDays.includes(d)).map(d => WD[d]).join(' ');
+    return `Awake ${niceTime(D.start)}–${niceTime(D.end)} · work ${niceTime(D.workStart)}–${niceTime(D.workEnd)}, ${days}`;
+  }
+  function planSheet() {
+    if (!state.day.set) return daySheet(true);
+    const { plan, left } = planDay(today());
+    const rows = plan.map(p => `<div class="prow"><span class="ptime">${niceTime(toHM(p.at))}</span><div><b>${esc(p.title)}</b>
+      <small>${esc([`${p.min} min`, p.note].filter(Boolean).join(' · '))}</small></div></div>`).join('');
+    sheet(`<h2>${plan.length ? 'Your nudges for today' : 'Nothing to nudge about today'}</h2>
+      ${plan.length ? `<p class="m small">Your phone buzzes at each time.</p><div class="plan">${rows}</div>` : `<p class="m small">Nothing is due, or there’s no free time left today.</p>`}
+      ${left.length ? `<p class="m small">${left.length} more didn’t fit. That’s fine, they’ll wait.</p>` : ''}
+      ${!state.loopAdded ? `<p class="m small">Also adds a daily ${niceTime(state.day.start)} nudge to set the next day’s reminders.</p>` : ''}
+      ${plan.length || !state.loopAdded ? `${state.calDay === today() ? `<button class="btn" data-a="remind">Add again (only if things changed)</button>` : `<button class="btn p" data-a="remind">Add to my calendar</button>`}` : ''}
+      <button class="link quiet" data-a="day">${esc(dayLine())} · change</button>
+      <button class="btn g" data-a="close">Close</button>`);
+  }
+  function daySheet(thenPlan) {
+    const D = state.day;
+    sheet(`<h2>When are you busy?</h2><p class="m small">So reminders land in your free time. Change it any time in Settings.</p>
+      <div class="two"><label class="field">Day starts<input type="time" id="dStart" value="${D.start}"></label><label class="field">Day ends<input type="time" id="dEnd" value="${D.end}"></label></div>
+      <div class="two"><label class="field">Work starts<input type="time" id="wStart" value="${D.workStart}"></label><label class="field">Work ends<input type="time" id="wEnd" value="${D.workEnd}"></label></div>
+      <p class="small"><b>Work days</b></p>
+      <div class="chips">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip ${D.workDays.includes(d) ? 'on' : ''}" data-a="wday" data-d="${d}" aria-pressed="${D.workDays.includes(d)}">${WD[d]}</button>`).join('')}</div>
+      <button class="btn p" data-a="daysave" data-then="${thenPlan ? '1' : ''}">Looks right</button>
+      <button class="btn g" data-a="close">Close</button>`);
+  }
+
   function itemSheet(it) {
     let body = `<h2>${esc(it.title)}</h2><p class="m small">${esc(itemHint(it))}</p>`;
-    if (it.kind === 'habit') body += `<button class="btn p" data-a="habit" data-id="${it.id}">${it.log?.[today()] ? 'Mark as not done today' : 'Done today'}</button>`;
+    if (it.kind === 'habit') body += `<button class="btn p" data-a="habit" data-id="${it.id}">${it.log?.[today()] ? 'Mark as not done today' : 'Done today'}</button>
+      <label class="field">Fixed time (optional)<input type="time" value="${it.time || ''}" data-change="habit-time" data-id="${it.id}"></label>`;
     if (it.kind === 'chore') body += `<button class="btn p" data-a="chore" data-id="${it.id}">${it.last === today() ? 'Mark as not done' : 'Done today'}</button>`;
     if (it.kind === 'event') body += `<button class="btn p" data-a="ics" data-id="${it.id}" ${it.date ? '' : 'disabled'}>Add to my calendar</button>`;
     if (it.kind === 'park') body += `<button class="btn" data-a="unpark" data-id="${it.id}">Make it a to-do</button>`;
@@ -397,7 +489,7 @@
   function newItem(o) {
     const base = { id: uid(), kind: o.kind, title: cap1(String(o.title || '').trim()).slice(0, 120), created: today() };
     switch (o.kind) {
-      case 'habit': return { ...base, tiny: o.tiny || '', anchor: o.anchor || '', days: o.days || [], log: {} };
+      case 'habit': return { ...base, tiny: o.tiny || '', anchor: o.anchor || '', days: o.days || [], log: {}, time: isTime(o.time) ? o.time : null };
       case 'chore': return { ...base, every: o.every || 7, enough: o.enough || '', last: null };
       case 'todo': return { ...base, steps: (o.steps?.length ? o.steps : [{ t: `Start: ${base.title}`, min: 10 }]).map(s => ({ t: s.t, min: s.min || 10, wait: s.wait || 0, done: false })), due: o.due || null, skips: 0, snooze: null };
       case 'event': return { ...base, date: o.date || null, time: o.time || null, dur: o.dur || 60 };
@@ -422,18 +514,25 @@
       const timeM = s.match(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\bat\s+(\d{1,2})(?::(\d{2}))?\b/);
       let date = null;
       if (dayM) { const w = dayM[1]; if (w === 'today') date = today(); else if (w === 'tomorrow') date = addDays(today(), 1); else { const target = WDL.map(x => x.toLowerCase()).indexOf(w); let n = (target - new Date().getDay() + 7) % 7; date = addDays(today(), n || 7); } }
-      if (timeM && (dayM || /appointment|dentist|doctor|meeting|interview|call with|dinner|class/.test(s))) {
+      let clock = null;
+      if (timeM) {
         let h = +(timeM[1] || timeM[4]), m = +(timeM[2] || timeM[5] || 0); const ap = timeM[3];
         if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; if (!ap && h >= 1 && h <= 7) h += 12;
-        title = cap1(strip(raw.replace(/\b(on\s+)?(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i, '').replace(/\b(at\s+)?\d{1,2}(:\d{2})?\s*(am|pm)?\b/i, '').replace(/\s{2,}/g, ' ').trim())) || 'Appointment';
-        out.push({ kind: 'event', title, date: date || today(), time: `${pad(Math.min(23, h))}:${pad(m)}` });
+        clock = `${pad(Math.min(23, h))}:${pad(Math.min(59, m))}`;
+      }
+      const noTime = r => r.replace(/\b(at\s+)?\d{1,2}(:\d{2})?\s*(am|pm)?\b/i, '');
+      const isHabit = /\b(every ?day|daily|each day|every (morning|night|evening|week)|more often|regularly|habit|gym|exercise|work ?out|run(ning)?|walk|stretch|meditat|pray|read)\b/.test(s);
+      if (timeM && !isHabit && (dayM || /appointment|dentist|doctor|meeting|interview|call with|dinner|class/.test(s))) {
+        title = cap1(strip(noTime(raw.replace(/\b(on\s+)?(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i, '')).replace(/\s{2,}/g, ' ').trim())) || 'Appointment';
+        out.push({ kind: 'event', title, date: date || today(), time: clock });
       } else if (/\b(maybe|someday|some day|one day|idea|worried|worry|stressed|anxious|nervous|scared)\b/.test(s)) {
         out.push({ kind: 'park', title: title.replace(/^(maybe|someday)\s+/i, ''), worry: /worr|stress|anxious|nervous|scared/.test(s) });
       } else if (/\b(laundry|dishes|wash(ing)? up|hoover|vacuum|tidy|clean|bins?|rubbish|trash|bedsheets|sheets|groceries|food shop|iron(ing)?|water the plants)\b/.test(s)) {
         const every = /dish|wash(ing)? up/.test(s) ? 1 : /laundry/.test(s) ? 5 : /sheet/.test(s) ? 14 : 7;
         out.push({ kind: 'chore', title: title.replace(/\s+is piling up|\s+piling up/i, ''), every, enough: /laundry/.test(s) ? '1 load' : '10 minutes' });
-      } else if (/\b(every ?day|daily|each day|every (morning|night|evening|week)|more often|regularly|habit|gym|exercise|work ?out|run(ning)?|walk|stretch|meditat|pray|read)\b/.test(s)) {
-        out.push({ kind: 'habit', title: title.replace(/\s+(more( often)?|every ?day|daily|properly|regularly)\b/gi, ''), tiny: 'just 2 minutes' });
+      } else if (isHabit) {
+        const t = clock ? cap1(strip(noTime(raw)).replace(/\s{2,}/g, ' ').trim()) : title;
+        out.push({ kind: 'habit', title: t.replace(/\s+(more( often)?|every ?day|daily|properly|regularly)\b/gi, ''), tiny: 'just 2 minutes', time: clock });
       } else {
         out.push({ kind: 'todo', title, due: date });
       }
@@ -480,6 +579,7 @@ Sort every distinct thing into exactly one kind:
   Atomic Habits / Tiny Habits rules: "tiny" is a 2-minute version that still counts ("1 page", "put gym shoes on"). "anchor" ties it to something they already do ("after Fajr", "after work", "after brushing teeth"); use their words if they gave a time. "days": weekday numbers 0=Sun..6=Sat when they named days or a count per week (spread them out); [] means every day.
 - chore: maintenance that repeats and is never "finished" (laundry, dishes, bins, cleaning, food shopping). "every": realistic days between doing it. "enough": the smallest version that counts as done ("1 load", "10 minutes"). Chores are morally neutral: never shame.
 - todo: a one-off thing to get done. "steps": the next actions in order. The first step must be tiny and physical, under 10 minutes ("Find your old passport"). Each step starts with a verb and is one visible action. 1 step for a simple task, up to 8 for a project. min = realistic minutes (rounded to 5, max 60). Use wait_days > 0 (and min 0) for steps that are waiting on someone else, like "Wait for the post". "due": YYYY-MM-DD only if they gave a date or deadline, else null. If a deadline is a month ("runs out in March"), set due a couple of weeks before it.
+  For a habit, "time" is HH:MM 24h only if they gave a clock time for it ("gym at 6pm"), else null.
 - event: something at a fixed date/time (appointments, meetings). "date" YYYY-MM-DD, "time" HH:MM 24h or null.
 - park: ideas for someday, and worries or feelings that are not actions. Set worry=true for worries/feelings. If a worry hides a clear action (stressed about a presentation on Friday), create a todo for the action instead and do not also park it.
 
@@ -573,18 +673,45 @@ ${existing}`;
   }
 
   // ---------- calendar file ----------
-  function ics(e) {
-    const [h, m] = (e.time || '09:00').split(':').map(Number);
-    const st = parseDay(e.date); st.setHours(h, m); const en = new Date(st.getTime() + (e.dur || 60) * 60e3);
+  // One calendar file holding any number of events, each with an alarm.
+  // ev: { uid, date, time (or null = all day), min, title, desc?, alarm (minutes before), rrule? }
+  const appUrl = () => location.href.split('#')[0];
+  function buildIcs(evs) {
     const f = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
     const utc = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); // DTSTAMP must be UTC
-    const txt = s => s.replace(/[\\;,]/g, c => '\\' + c).replace(/\n/g, '\\n');
+    const txt = s => String(s).replace(/[\\;,]/g, c => '\\' + c).replace(/\n/g, '\\n');
     // Long lines must be folded (continuation lines start with a space).
     const fold = l => { const cp = [...l], out = []; for (let i = 0; i < cp.length; i += 60) out.push((i ? ' ' : '') + cp.slice(i, i + 60).join('')); return out.join('\r\n'); };
-    const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//NeuroPlan//EN', 'BEGIN:VEVENT', `UID:${e.id}@neuroplan`, `DTSTAMP:${utc(new Date())}`,
-      e.time ? `DTSTART:${f(st)}` : `DTSTART;VALUE=DATE:${e.date.replace(/-/g, '')}`, e.time ? `DTEND:${f(en)}` : '', `SUMMARY:${txt(e.title)}`,
-      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${txt(e.title)}`, 'TRIGGER:-PT60M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).map(fold).join('\r\n');
-    download(new Blob([body], { type: 'text/calendar' }), `${e.title.replace(/[^\w]+/g, '-').slice(0, 40) || 'event'}.ics`);
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//NeuroPlan//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+    for (const e of evs) {
+      const st = parseDay(e.date);
+      if (e.time) { const [h, m] = e.time.split(':').map(Number); st.setHours(h, m); }
+      const en = new Date(st.getTime() + (e.min || 60) * 60e3);
+      lines.push('BEGIN:VEVENT', `UID:${e.uid}@neuroplan`, `DTSTAMP:${utc(new Date())}`,
+        e.time ? `DTSTART:${f(st)}` : `DTSTART;VALUE=DATE:${e.date.replace(/-/g, '')}`, e.time ? `DTEND:${f(en)}` : '',
+        e.rrule ? `RRULE:${e.rrule}` : '', `SUMMARY:${txt(e.title)}`, e.desc ? `DESCRIPTION:${txt(e.desc)}` : '', `URL:${appUrl()}`,
+        'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${txt(e.title)}`, `TRIGGER:${e.alarm ? `-PT${e.alarm}M` : 'PT0M'}`, 'END:VALARM', 'END:VEVENT');
+    }
+    lines.push('END:VCALENDAR');
+    return new Blob([lines.filter(Boolean).map(fold).join('\r\n')], { type: 'text/calendar' });
+  }
+  function ics(e) {
+    download(buildIcs([{ uid: e.id, date: e.date, time: e.time, min: e.dur || 60, title: e.title, alarm: 60 }]),
+      `${e.title.replace(/[^\w]+/g, '-').slice(0, 40) || 'event'}.ics`);
+  }
+  // The morning nudge that makes the whole thing a habit: every day at day start, "Set today's reminders".
+  const loopEvent = () => ({ uid: 'plan-my-day', date: addDays(today(), 1), time: state.day.start, min: 5, rrule: 'FREQ=DAILY',
+    title: 'NeuroPlan: set today’s reminders', desc: `Open NeuroPlan and tap “Remind me today”.\n${appUrl()}#today`, alarm: 0 });
+  function exportDay() {
+    const k = today(), { plan } = planDay(k);
+    const evs = plan.map(p => ({ uid: `${p.id}-${k}-${toHM(p.at).replace(':', '')}`, date: k, time: toHM(p.at), min: p.min, title: p.title,
+      desc: [p.note, `${p.min} min. Not now? Open NeuroPlan: ${appUrl()}#today`].filter(Boolean).join('\n'), alarm: 0 }));
+    const withLoop = !state.loopAdded;
+    if (withLoop) evs.push(loopEvent());
+    if (!evs.length) { toast('Nothing to remind you about today.'); return; }
+    download(buildIcs(evs), `neuroplan-${k}.ics`);
+    state.calDay = k; if (withLoop) state.loopAdded = true; save(); closeSheet(); render();
+    toast('Open the downloaded file and add it to your calendar.');
   }
   function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
 
@@ -730,6 +857,20 @@ ${existing}`;
     item: el => itemSheet(find(el.dataset.id)),
     del: el => { const before = snapshot(); state.items = state.items.filter(i => i.id !== el.dataset.id); save(); closeSheet(); if (view === 'p') go('plans'); else render(); undoable('Removed.', before); },
     ics: el => ics(find(el.dataset.id)),
+    plan: () => planSheet(),
+    remind: () => exportDay(),
+    day: () => daySheet(false),
+    wday: el => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-pressed', String(on)); },
+    daysave: el => {
+      const v = id => $(id)?.value || '', start = v('#dStart'), end = v('#dEnd'), ws = v('#wStart'), we = v('#wEnd');
+      if (![start, end, ws, we].every(isTime)) { toast('Please fill in all four times.'); return; }
+      if (end <= start) { toast('The day has to end after it starts.'); return; }
+      if (we <= ws) { toast('Work has to end after it starts.'); return; }
+      const workDays = [...document.querySelectorAll('.sheet-body [data-a="wday"].on')].map(b => +b.dataset.d).sort();
+      state.day = { set: true, start, end, workStart: ws, workEnd: we, workDays }; save();
+      if (el.dataset.then) planSheet(); else { closeSheet(); render(); toast('Saved.'); }
+    },
+    loop: () => { download(buildIcs([loopEvent()]), 'neuroplan-daily-nudge.ics'); state.loopAdded = true; save(); toast('Open the downloaded file and add it to your calendar.'); },
     'ai-forget': () => { state.ai = { ...state.ai, enabled: false, key: '' }; save(); render(); toast('Key removed from this phone.'); },
     export: () => download(new Blob([JSON.stringify({ ...state, ai: { ...state.ai, key: '' } }, null, 2)], { type: 'application/json' }), `neuroplan-backup-${today()}.json`),
     reset: () => { if (confirm('Erase everything on this phone? This can’t be undone unless you have a backup.')) { localStorage.removeItem(KEY); state = defaults(); go('today'); render(); } },
@@ -737,6 +878,7 @@ ${existing}`;
   const C = {
     draft: el => { state.draft = el.value; state.draftAt = Date.now(); save(); },
     rename: el => { const i = +el.dataset.i, it = state.pending[i]; it.title = cap1(el.value.trim().slice(0, 120)) || it.title; save(); render(); fixSheet(i); },
+    'habit-time': el => { const h = find(el.dataset.id); if (!h) return; h.time = isTime(el.value) ? el.value : null; save(); render(); },
     'ai-on': el => { state.ai.enabled = el.checked; save(); render(); },
     'ai-key': el => { const v = el.value.trim(); if (v && !/^sk-ant-/.test(v)) { toast('That doesn’t look like a Claude key (they start with sk-ant-).'); return; } state.ai.key = v; save(); render(); toast('Key saved on this phone.'); },
     import: async el => {
