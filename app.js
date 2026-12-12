@@ -173,7 +173,8 @@
       <h1>What’s on your mind?</h1>
       <button class="bigmic" data-a="talk" aria-label="Tap and talk about what's on your mind"></button>
       <button class="link" data-a="go" data-v="dump/type">or type it</button>
-    </div><div class="sp"></div>`;
+    </div><div class="sp"></div>
+    <button class="link quiet" data-a="go" data-v="settings">Settings</button>`;
   }
 
   const micStatusText = () => listening ? 'Listening… just talk. Tap to pause.' : 'Tap to talk';

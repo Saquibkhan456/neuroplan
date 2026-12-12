@@ -134,5 +134,6 @@ details.park summary { color: var(--m); padding: 10px 2px; cursor: pointer; }
 .toast button { background: none; border: 0; color: inherit; font-weight: 700; text-decoration: underline; }
 .link { align-self: flex-start; }
 .center .link { align-self: center; }
+.link.quiet { align-self: center; color: var(--m); font-weight: 500; font-size: .9rem; }
 .toast span { overflow-wrap: anywhere; }
 .toast button { white-space: nowrap; flex: none; }
