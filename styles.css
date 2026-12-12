@@ -149,3 +149,8 @@ details.park summary { color: var(--m); padding: 10px 2px; cursor: pointer; }
 .toast span { overflow-wrap: anywhere; }
 .toast button { white-space: nowrap; flex: none; }
 .sheet-body .link.quiet { display: block; margin: 8px auto 0; text-align: center; }
+/* Two buttons side by side (Today actions, time choices) */
+.duo { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
+.card .why { margin-top: 2px; }
+/* While a sheet is open, show messages at the top so they never cover its buttons */
+.sheet:not([hidden]) ~ .toast { top: calc(16px + env(safe-area-inset-top)); bottom: auto; }

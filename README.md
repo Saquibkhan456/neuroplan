@@ -1,4 +1,4 @@
-# NeuroPlan v1.2
+# NeuroPlan v1.3
 
 Say what's on your mind. NeuroPlan sorts it into **habits, chores, to-dos, appointments and parked ideas**, then shows you **one thing at a time**.
 
@@ -13,8 +13,13 @@ Say what's on your mind. NeuroPlan sorts it into **habits, chores, to-dos, appoi
 Tap **Remind me today**. NeuroPlan gives today's things a time in your free gaps and adds them to your phone calendar, with an alarm at each one: the next step of your top 3 to-dos, habits due today and up to 2 chores. Your work hours, appointments and habits with a fixed time are kept free.
 - The first time, it asks once when you're awake and when you work.
 - The first time, it also adds a daily reminder at the start of your day ("set today's reminders") so the routine keeps itself going.
+- Slot rules: calls only 9:00–17:00 and one a day; errands 8:30–20:00; after 20:00 only short, easy things; at most 3 hours of to-do work; 10 minutes between things. On work days your lunch break can hold one quick call or email.
+- Each calendar reminder reads like a calm coach: "5 min · Find your old passport", with "Just 5 minutes. You can stop after.", why it matters, and a link back to the app.
 - Reminders already in your calendar don't move if your plans change. Tap "Add again" only if things changed a lot.
 - A website can't buzz your phone by itself while it's closed; the phone calendar does it for now. A native Android app with real notifications is planned.
+
+## I have some time
+Got a gap? Tap **I have some time**, pick 5, 15 or 30 minutes (and at work / at home / out). NeuroPlan picks **one** thing that fits: a step with a deadline coming, one you've put off, a chore's "enough" version, any step that fits, a habit's tiny version, or just the first few minutes of something bigger. You can ask for something else twice at most. Start runs a timer; when you're done and time is left, it offers another small one or a breather.
 
 ## Talking
 Tap the mic and just talk: it starts listening straight away and your words appear as you speak. Tap again (or Done) to stop. Long silences pause it. Works in Chrome, Edge and Safari; in browsers without speech support (e.g. Firefox) you type instead.
