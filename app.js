@@ -6,7 +6,7 @@
   // ---------- storage ----------
   const KEY = 'neuroplan.v2';
   const defaults = () => ({
-    v: 2, items: [], draft: '', pending: null, pendingNote: '',
+    v: 2, items: [], draft: '', draftAt: 0, pending: null, pendingNote: '',
     today: { day: '', n: 0, more: false },
     ai: { enabled: false, key: '', inTok: 0, outTok: 0 },
   });
@@ -108,7 +108,7 @@
       items: list(s.items),
       pending: Array.isArray(s.pending) ? list(s.pending) : null,
       pendingNote: clipStr(s.pendingNote, 60),
-      draft: clipStr(s.draft, 20000),
+      draft: clipStr(s.draft, 20000), draftAt: num(s.draftAt),
       today: { day: isDay(t.day) ? t.day : '', n: clampInt(t.n, 0, 999, 0), more: !!t.more },
       ai: { enabled: !!ai.enabled, key: typeof ai.key === 'string' && /^sk-ant-[\w-]+$/.test(ai.key) ? ai.key : '', inTok: num(ai.inTok), outTok: num(ai.outTok), cost: num(ai.cost) },
     };
@@ -143,7 +143,7 @@
   function route() {
     const h = location.hash.slice(1) || 'today';
     [view, param = ''] = h.split('/');
-    if (view !== 'dump') stopListening();
+    if (view !== 'dump') stopListening(); else freshDraft();
     render();
     window.scrollTo(0, 0);
     if (view !== 'dump') $('#main').focus({ preventScroll: true }); // screen readers hear the new screen
@@ -597,13 +597,19 @@ ${existing}`;
   // Some Android phones repeat earlier words in later results; keep the longer one instead of doubling.
   const merge = (acc, t) => { const A = acc.toLowerCase(), T = t.toLowerCase(); return !A ? t : T.startsWith(A) ? t : A.endsWith(T) ? acc : acc + ' ' + t; };
   function setDraft(v) {
-    state.draft = v; save();
+    state.draft = v; state.draftAt = Date.now(); save();
     const ta = $('#dumpText'); if (ta && ta.value !== v) { ta.value = v; ta.scrollTop = ta.scrollHeight; }
   }
   function micUI() {
     const b = $('#micBtn'), s = $('#micStatus');
     if (b) { b.classList.toggle('on', listening); b.setAttribute('aria-pressed', String(listening)); }
     if (s) s.textContent = micStatusText();
+  }
+  // Leftover text from an earlier visit (over 6 hours old) is dropped, so each new brain dump starts clean.
+  // Recent text stays, so a ramble isn't lost if the app closes halfway through.
+  const DRAFT_KEEP = 6 * 3600e3;
+  function freshDraft() {
+    if (state.draft && !listening && Date.now() - (state.draftAt || 0) > DRAFT_KEEP) { state.draft = ''; state.draftAt = 0; save(); }
   }
   function startListening() {
     if (!SR) return false;
@@ -618,6 +624,7 @@ ${existing}`;
     r.lang = navigator.language || 'en-GB';
     r.continuous = true; r.interimResults = true;
     r.onresult = e => {
+      if (rec !== r) return; // words arriving after you tapped Done or Cancel are ignored
       fin = ''; interim = '';
       for (let i = 0; i < e.results.length; i++) {
         const t = e.results[i][0].transcript.trim(); if (!t) continue;
@@ -649,7 +656,13 @@ ${existing}`;
   function stopListening() {
     if (!listening && !rec) return Promise.resolve();
     listening = false; micUI();
-    return new Promise(res => { endWaiters.push(res); setTimeout(res, 1500); try { rec?.stop(); } catch { res(); } });
+    const r = rec;
+    return new Promise(res => {
+      // After this resolves, that session can no longer change the text (see onresult).
+      const done = () => { if (rec === r) rec = null; res(); };
+      endWaiters.push(done); setTimeout(done, 1500);
+      try { r?.stop(); } catch { done(); }
+    });
   }
 
   // ---------- actions ----------
@@ -660,9 +673,15 @@ ${existing}`;
       closeSheet();
       if (view === 'dump') { if (listening) stopListening(); else startListening(); return; }
       // Start in the tap itself so the browser allows the microphone.
+      freshDraft();
       const ok = startListening(); go(ok ? 'dump' : 'dump/type');
     },
-    cancel: async () => { await stopListening(); go('today'); },
+    // Cancel clears the box (with Undo, in case it was a long ramble).
+    cancel: async () => {
+      await stopListening();
+      const had = state.draft; state.draft = ''; state.draftAt = 0; save(); go('today');
+      if (had.trim()) toast('Cleared.', () => { state.draft = had; state.draftAt = Date.now(); save(); go('dump/type'); });
+    },
     close: closeSheet,
     undo: () => { const u = lastUndo; $('#toast').hidden = true; lastUndo = null; u && u(); },
     sort: async () => { await stopListening(); const ta = $('#dumpText'); if (ta) state.draft = ta.value; save(); sortDump(); },
@@ -716,7 +735,7 @@ ${existing}`;
     reset: () => { if (confirm('Erase everything on this phone? This can’t be undone unless you have a backup.')) { localStorage.removeItem(KEY); state = defaults(); go('today'); render(); } },
   };
   const C = {
-    draft: el => { state.draft = el.value; save(); },
+    draft: el => { state.draft = el.value; state.draftAt = Date.now(); save(); },
     rename: el => { const i = +el.dataset.i, it = state.pending[i]; it.title = cap1(el.value.trim().slice(0, 120)) || it.title; save(); render(); fixSheet(i); },
     'ai-on': el => { state.ai.enabled = el.checked; save(); render(); },
     'ai-key': el => { const v = el.value.trim(); if (v && !/^sk-ant-/.test(v)) { toast('That doesn’t look like a Claude key (they start with sk-ant-).'); return; } state.ai.key = v; save(); render(); toast('Key saved on this phone.'); },
@@ -738,7 +757,7 @@ ${existing}`;
   document.addEventListener('input', e => {
     if (e.target.id !== 'dumpText') return;
     if (listening) stopListening(); // typing takes over from talking
-    state.draft = e.target.value; save();
+    state.draft = e.target.value; state.draftAt = Date.now(); save();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheet(); closeFocus(); } });
   window.addEventListener('hashchange', route);
