@@ -359,18 +359,20 @@
     const hb = state.items.filter(i => i.kind === 'habit' && habitDue(i, k));
     const ch = state.items.filter(i => i.kind === 'chore' && (choreDue(i) || i.last === k));
     const rem = state.items.filter(t => t.kind === 'todo' && t.date === k && t.time).sort((a, b) => a.time < b.time ? -1 : 1);
-    const rows = [
+    const timed = [
       ...rem.map(t => { const dn = todoDone(t), s = curStep(t); return { done: dn, html: `<button class="tick ${dn ? 'done' : ''}" data-a="tdone" data-id="${t.id}" ${dn ? 'disabled' : ''}><span class="ring ev">${esc(niceTime(t.time))}</span><div><b>${esc(s ? s.t : t.title)}</b><small>${dn ? 'done' : 'Reminder'}</small></div></button>` }; }),
       ...ev.map(e => ({ done: false, html: `<div class="tick"><span class="ring ev">${esc(niceTime(e.time) || 'today')}</span><div><b>${esc(e.title)}</b><small>Appointment</small></div></div>` })),
+    ];
+    const soft = [
       ...hb.map(h => { const dn = !!h.log?.[k]; return { done: dn, html: `<button class="tick ${dn ? 'done' : ''}" data-a="habit" data-id="${h.id}" aria-pressed="${dn}"><span class="ring ${dn ? 'd' : ''}"></span><div><b>${esc(h.title)}</b><small>${esc(dn ? 'done' : habitMissedYesterday(h) ? `Missed yesterday, so today just: ${h.tiny || 'the tiny version'}` : [h.anchor, h.tiny].filter(Boolean).join(' · '))}</small></div></button>` }; }),
       ...ch.map(c => { const dn = c.last === k; return { done: dn, html: `<button class="tick ${dn ? 'done' : ''}" data-a="chore" data-id="${c.id}" aria-pressed="${dn}"><span class="ring ${dn ? 'd' : ''}"></span><div><b>${esc(c.title)}</b><small>${esc(dn ? 'done, that counts' : c.enough ? `${c.enough} is enough` : 'any amount counts')}</small></div></button>` }; }),
     ];
-    // Keep the list short: appointments always show, then at most 4 open things. Done ones fold away.
-    const MAX = 4, open = rows.filter(r => !r.done), done = rows.filter(r => r.done);
-    const nEv = ev.length + rem.filter(t => !todoDone(t)).length, shown = open.slice(0, Math.max(MAX, nEv)), hiddenN = open.length - shown.length;
-    const list = shown.length || done.length ? `<p class="sub">Today’s small things</p><div>${shown.map(r => r.html).join('')}</div>
-      ${hiddenN > 0 ? `<button class="link" data-a="go" data-v="routines">+ ${hiddenN} more, no rush</button>` : ''}
-      ${done.length ? `<details class="park"><summary>Done today (${done.length}) ✓</summary>${done.map(r => r.html).join('')}</details>` : ''}` : '';
+    // Just one thing: only what has a time stays in view. Habits and chores fold behind a quiet link, and so do done ones.
+    const rows = [...timed, ...soft], open = rows.filter(r => !r.done), done = rows.filter(r => r.done);
+    const timedOpen = timed.filter(r => !r.done), softOpen = soft.filter(r => !r.done);
+    const list = `${timedOpen.length ? `<p class="sub">At a set time</p><div>${timedOpen.map(r => r.html).join('')}</div>` : ''}
+      ${softOpen.length || done.length ? `<details class="park"><summary>${softOpen.length ? `+${softOpen.length} small thing${softOpen.length === 1 ? '' : 's'}, no rush` : `Done today (${done.length}) ✓`}</summary>
+        ${softOpen.map(r => r.html).join('')}${softOpen.length && done.length ? `<p class="sub">Done today ✓</p>` : ''}${done.map(r => r.html).join('')}</details>` : ''}`;
     const reminded = NATIVE ? state.nudges : state.calDay === k;
     const actions = `<div class="duo"><button class="btn" data-a="quick">I have some time</button>${reminded ? '' : `<button class="btn" data-a="plan">Remind me today</button>`}</div>
       ${reminded ? `<p class="m small remind">✓ ${NATIVE ? 'Nudges are on.' : 'Today’s reminders are in your calendar.'} <button class="link inline" data-a="plan">See them</button></p>` : ''}`;
