@@ -1,16 +1,18 @@
 /* NeuroPlan v1.2. Calm, one-thing-at-a-time design. Follows the phone's light/dark setting. */
 :root {
-  --bg: #f6f4ef; --s: #ffffff; --t: #1f2a2e; --m: #5e6e72; --l: #e6e2d9;
-  --a: #2f7d74; --ai: #ffffff; --as: #e3f0ec;
-  --habit: #2f7d74; --chore: #c29a3e; --todo: #5b7fb8; --event: #b86b5b; --list: #8a6bb8; --park: #9aa3a6;
-  --danger: #a8402f; --shadow: 0 1px 6px rgba(0,0,0,.05);
+  /* Softer sage palette (v1.7). */
+  --bg: #f3f5f2; --s: #ffffff; --t: #2b3633; --m: #66736f; --l: #e1e7e2;
+  --a: #3f7d6f; --ai: #ffffff; --as: #e4efe9;
+  --habit: #4f8f80; --chore: #c2a66a; --todo: #8299bd; --event: #c08a7c; --list: #a08cc2; --park: #a9b2ae;
+  --danger: #a8402f; --shadow: 0 1px 4px rgba(30,50,45,.04);
   color-scheme: light dark;
   --micsvg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z'/%3E%3C/svg%3E");
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #121615; --s: #1b2120; --t: #e7ecea; --m: #a2b2ae; --l: #2c3533;
-    --a: #5fb8a9; --ai: #0d1716; --as: #1f302d; --shadow: none;
+    --bg: #161b1a; --s: #1c2221; --t: #e2e9e6; --m: #9aa8a4; --l: #2a3331;
+    --a: #6fbcae; --ai: #0d1716; --as: #1f2a28; --shadow: none;
+    --habit: #6fbcae; --chore: #b89a5a; --todo: #7189ad; --event: #b07d70; --list: #9580b8; --park: #7d8884;
     --micsvg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%230d1716' d='M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z'/%3E%3C/svg%3E");
   }
 }
@@ -160,3 +162,34 @@ details.park summary { color: var(--m); padding: 10px 2px; cursor: pointer; }
 .addrow .btn { width: auto; margin: 0; padding: 0 18px; }
 /* "Rough day? Fresh start" sits quietly at the bottom of Today */
 main > .link.quiet[data-a="rest"] { display: block; margin: 24px auto 8px; }
+
+/* Today, "just one thing" look (v1.7): one centred card, a calm ring for the minutes, everything else quiet. */
+main:has(> .date) > .card { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 28px 22px 18px; }
+main:has(> .date) > .card .label { order: -2; }
+main:has(> .date) > .card > p.m:not(.small) { order: -1; margin: 10px 0 14px; }
+main:has(> .date) > .card h1 { font-size: 1.5rem; margin: 0 0 4px; }
+main:has(> .date) > .card .segs { width: 100%; }
+main:has(> .date) > .card .btn { width: 100%; }
+.mins { display: flex; align-items: center; justify-content: center; width: 104px; height: 104px; margin: 0 auto 8px; border-radius: 50%; border: 6px solid var(--as); border-top-color: var(--a); color: var(--t); font-size: 1.15rem; font-weight: 600; }
+main:has(> .date) > .duo { display: flex; justify-content: center; gap: 4px; margin-top: 6px; }
+main:has(> .date) > .duo .btn { width: auto; margin: 0; padding: 10px 12px; border: 0; background: none; color: var(--m); font-weight: 500; font-size: .9rem; }
+main:has(> .date) > .sub { margin-top: 28px; }
+/* Today: the folded small-things list opens from a quiet centred link. */
+main:has(> .date) > details.park { margin-top: 18px; }
+main:has(> .date) > details.park > summary { list-style: none; text-align: center; font-size: .9rem; font-weight: 500; padding: 12px; }
+main:has(> .date) > details.park > summary::-webkit-details-marker { display: none; }
+main:has(> .date) > details.park[open] > summary { color: var(--t); }
+/* List screen, "one calm card" look (v1.7): items in one card, add box under it, quiet remove. */
+main:has(#lAdd) > h1 { margin-bottom: 14px; }
+main:has(#lAdd) > div:not(.addrow):not(.sp) { background: var(--s); border-radius: 20px; padding: 2px 16px; box-shadow: var(--shadow); }
+main:has(#lAdd) .tick { padding: 14px 0; gap: 12px; }
+main:has(#lAdd) .tick .ring { width: 24px; height: 24px; border-radius: 7px; border-width: 2px; border-color: var(--park); }
+main:has(#lAdd) .tick .ring.d { border-color: var(--a); }
+main:has(#lAdd) .tick b { font-weight: 500; }
+main:has(#lAdd) > .addrow { order: 1; margin-top: 12px; }
+main:has(#lAdd) > details.park { order: 2; }
+main:has(#lAdd) > .sp { order: 3; }
+main:has(#lAdd) > .btn.danger { order: 4; color: var(--m); font-weight: 500; font-size: .9rem; }
+/* Welcome back card: keep the natural order (heading first) */
+main:has(> .date) > .card.welcome > p.m:not(.small) { order: 0; margin: 4px 0 12px; }
+main:has(> .date) > .card.welcome h2 { margin: 4px 0 0; }

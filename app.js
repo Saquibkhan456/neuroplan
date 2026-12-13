@@ -1,4 +1,4 @@
-// NeuroPlan v1.6: say what's on your mind, the app sorts it, you see one thing at a time.
+// NeuroPlan v1.8: say what's on your mind, the app sorts it, you see one thing at a time.
 // All data stays in this browser (localStorage). The AI is off unless you turn it on and add your own key.
 (() => {
   'use strict';
@@ -11,7 +11,7 @@
     ai: { enabled: false, key: '', inTok: 0, outTok: 0 },
     // When the person is around. Only used to give steps a time for calendar reminders.
     day: { set: false, start: '07:00', end: '22:00', workStart: '09:00', workEnd: '17:30', workDays: [1, 2, 3, 4, 5], lunchStart: '12:30', lunchEnd: '13:00' },
-    calDay: '', loopAdded: false, nudges: false, // nudges = Android app notifications are on // last day reminders were added; whether the daily "plan my day" reminder exists
+    calDay: '', loopAdded: false, nudges: false, seen: '', back: '', // seen = last day the app was opened; back = day of a welcome back // nudges = Android app notifications are on // last day reminders were added; whether the daily "plan my day" reminder exists
   });
   let state = (() => {
     try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v === 2) return { ...defaults(), ...s, ai: { ...defaults().ai, ...(s.ai || {}) } }; } catch {}
@@ -131,7 +131,7 @@
         if (out.workEnd <= out.workStart) { out.workStart = dd.workStart; out.workEnd = dd.workEnd; }
         return out;
       })(),
-      calDay: isDay(s.calDay) ? s.calDay : '', loopAdded: !!s.loopAdded, nudges: !!s.nudges,
+      calDay: isDay(s.calDay) ? s.calDay : '', loopAdded: !!s.loopAdded, nudges: !!s.nudges, seen: isDay(s.seen) ? s.seen : '', back: isDay(s.back) ? s.back : '',
     };
   }
   state = sanitizeState(state); save();
@@ -173,7 +173,7 @@
   const toHM = n => `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
   const BUFFER = 10, MAX_STEPS = 3, MAX_CHORES = 2, MAX_TODO_MIN = 180, EVENING = 20 * 60;
   const WINDOW = { phone: [9 * 60, 17 * 60], out: [8 * 60 + 30, 20 * 60] };
-  function planDay(k) {
+  function planDay(k, skip) { // skip: to-do ids assumed done by then (for "when will this come back?")
     const D = state.day, isToday = k === today(), now = new Date();
     const from = isToday ? Math.ceil((now.getHours() * 60 + now.getMinutes() + 5) / 5) * 5 : toMin(D.start) + 15; // other days: after the morning nudge
     const dayEnd = toMin(D.end), busy = [], plan = [];
@@ -202,7 +202,7 @@
       gaps.push({ a: toMin(D.lunchStart), b: toMin(D.lunchEnd), lunch: true });
     // What needs a time, most important first.
     const queue = []; let todoMin = 0;
-    for (const t of activeTodos(k).filter(t => !(t.date === k && t.time)).slice(0, MAX_STEPS)) {
+    for (const t of activeTodos(k).filter(t => !(t.date === k && t.time) && !skip?.has(t.id)).slice(0, MAX_STEPS)) {
       const s = curStep(t);
       const q = s.wait ? { min: 5, title: `Check: ${s.t}`, note: `Has it finished? (${t.title})`, where: 'any' }
         : { min: s.min, title: s.t, note: realSteps(t).length > 1 ? t.title : '', where: s.where || 'any' };
@@ -239,6 +239,17 @@
   // ---------- rendering ----------
   let view = 'today', param = '';
   function go(v) { location.hash = v; }
+  // Coming back after a while: nothing is "late". Reminders whose time has passed quietly become normal to-dos,
+  // and after 2+ days away Today shows a calm welcome with one easy way back in.
+  function checkAway() {
+    const k = today();
+    for (const t of state.items) if (t.kind === 'todo' && t.date && t.date < k && t.time && !todoDone(t)) { t.date = ''; t.time = ''; }
+    if (state.seen && daysBetween(state.seen, k) >= 2) state.back = k;
+    if (state.seen !== k) { state.seen = k; save(); }
+  }
+  function easyStep() {
+    return activeTodos(today()).map(t => ({ t, s: curStep(t) })).filter(x => x.s && !x.s.wait).sort((a, b) => a.s.min - b.s.min)[0] || null;
+  }
   function route() {
     const h = location.hash.slice(1) || 'today';
     [view, param = ''] = h.split('/');
@@ -330,6 +341,14 @@
     const d = new Date();
     let top = '';
     const t = nowPick();
+    if (state.back === k && !ct.rest) {
+      const e = easyStep();
+      return `<p class="date">${WDL[d.getDay()]}</p><div class="card calm welcome"><h1>Welcome back.</h1>
+        <p class="m">Nothing is lost, and nothing is late. Everything you saved is still here.</p>
+        ${e ? `<p class="m small">An easy way back in:</p><h2>${esc(e.s.t)}</h2><p class="m small">${e.s.min} min</p>
+          <button class="btn p" data-a="backstart" data-id="${e.t.id}">Start with this</button>` : ''}
+        <button class="btn ${e ? 'g' : 'p'}" data-a="backok">Show me today</button></div>`;
+    }
     if (ct.rest) {
       top = `<div class="card calm"><h1>Today was enough.</h1><p class="m">Everything waits for tomorrow. No more nudges today. Rest is part of the plan.</p>
         <button class="btn g" data-a="unrest">Actually, I’m back</button></div>`;
@@ -345,7 +364,7 @@
       } else {
         top = `<div class="card"><span class="label">Now</span>
           <h1>${esc(s.t)}</h1>
-          <p class="m">${s.min} min${rs.length > 1 ? ` · ${esc(t.title)}` : ''}${t.due ? ` · by ${niceDay(t.due)}` : ''}</p>
+          <p class="m"><span class="mins">${s.min} min</span>${rs.length > 1 ? ` · ${esc(t.title)}` : ''}${t.due ? ` · by ${niceDay(t.due)}` : ''}</p>
           ${t.why ? `<p class="m small why">${esc(t.why)}</p>` : ''}
           ${rs.length > 1 ? `<div class="segs">${rs.map(x => `<i class="${x.done ? 'd' : ''}"></i>`).join('')}</div>` : ''}
           <button class="btn p" data-a="start" data-id="${t.id}">Start</button>
@@ -364,7 +383,7 @@
       ...ev.map(e => ({ done: false, html: `<div class="tick"><span class="ring ev">${esc(niceTime(e.time) || 'today')}</span><div><b>${esc(e.title)}</b><small>Appointment</small></div></div>` })),
     ];
     const soft = [
-      ...hb.map(h => { const dn = !!h.log?.[k]; return { done: dn, html: `<button class="tick ${dn ? 'done' : ''}" data-a="habit" data-id="${h.id}" aria-pressed="${dn}"><span class="ring ${dn ? 'd' : ''}"></span><div><b>${esc(h.title)}</b><small>${esc(dn ? 'done' : habitMissedYesterday(h) ? `Missed yesterday, so today just: ${h.tiny || 'the tiny version'}` : [h.anchor, h.tiny].filter(Boolean).join(' · '))}</small></div></button>` }; }),
+      ...hb.map(h => { const dn = !!h.log?.[k]; return { done: dn, html: `<button class="tick ${dn ? 'done' : ''}" data-a="habit" data-id="${h.id}" aria-pressed="${dn}"><span class="ring ${dn ? 'd' : ''}"></span><div><b>${esc(h.title)}</b><small>${esc(dn ? 'done' : habitMissedYesterday(h) ? `Easy version today: ${h.tiny || 'just 2 minutes'}` : [h.anchor, h.tiny].filter(Boolean).join(' · '))}</small></div></button>` }; }),
       ...ch.map(c => { const dn = c.last === k; return { done: dn, html: `<button class="tick ${dn ? 'done' : ''}" data-a="chore" data-id="${c.id}" aria-pressed="${dn}"><span class="ring ${dn ? 'd' : ''}"></span><div><b>${esc(c.title)}</b><small>${esc(dn ? 'done, that counts' : c.enough ? `${c.enough} is enough` : 'any amount counts')}</small></div></button>` }; }),
     ];
     // Just one thing: only what has a time stays in view. Habits and chores fold behind a quiet link, and so do done ones.
@@ -439,7 +458,7 @@
     const hits = h => { let due = 0, done = 0; for (let n = 0; n < 14; n++) { const d = addDays(k, -n); if (d < h.created) break; if (habitDue(h, d)) { due++; if (h.log?.[d]) done++; } } return { due, done }; };
     return `<h1>Routines</h1><p class="m">No streaks to lose. Just come back.</p>
       ${hb.length ? `<div class="grp"><h3><i class="k-habit"></i>Habits</h3>${hb.map(h => { const x = hits(h); return `<button class="row" data-a="item" data-id="${h.id}"><b>${esc(h.title)}</b>
-        <small>${habitMissedYesterday(h) ? `Missed yesterday, so today just: ${esc(h.tiny || 'the tiny version')}` : x.due ? `${x.done} of the last ${x.due} times` : esc([h.anchor, h.tiny].filter(Boolean).join(' · '))}</small>
+        <small>${habitMissedYesterday(h) ? `Easy version today: ${esc(h.tiny || 'just 2 minutes')}` : x.due ? `${x.done} of the last ${x.due} times` : esc([h.anchor, h.tiny].filter(Boolean).join(' · '))}</small>
         <div class="dots" aria-hidden="true">${dots(h)}</div></button>`; }).join('')}</div>` : ''}
       ${ch.length ? `<div class="grp"><h3><i class="k-chore"></i>Chores</h3>${ch.map(c => { const f = choreFresh(c); return `<button class="row" data-a="item" data-id="${c.id}"><b>${esc(c.title)}</b>
         <small>${c.last === k ? 'Done today' : choreDue(c) ? 'Due now' : f < .35 ? 'Due soon' : 'Fine for now'}</small>
@@ -470,7 +489,7 @@
         <label class="btn">Load a backup file<input type="file" accept="application/json" data-change="import" hidden></label>
       </div>
       <div class="box"><h2>Start fresh</h2><button class="btn danger" data-a="reset">Erase everything on this phone</button></div>
-      <p class="m small">NeuroPlan v1.6</p>`;
+      <p class="m small">NeuroPlan v1.8</p>`;
   }
 
   // ---------- sheets, focus, toast ----------
@@ -481,7 +500,7 @@
     const t = $('#toast');
     t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button data-a="undo">Undo</button>' : ''}`;
     t.hidden = false; lastUndo = undo || null;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; lastUndo = null; }, undo ? 6000 : 3000);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; lastUndo = null; }, undo ? (msg.length > 70 ? 9000 : 6000) : 3000);
   }
   let lastUndo = null;
   const snapshot = () => JSON.stringify({ items: state.items, today: state.today });
@@ -927,6 +946,34 @@ ${existing}`;
   }
   const joinAnd = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
   // One short thing: no review screen, just a line saying where it went (with Undo).
+  // "Handled": say exactly when something comes back, so the brain can let go of it.
+  function whenBack(it) {
+    const k0 = today(), when = (k, m) => `${niceDay(k)} at ${niceTime(toHM(m))}`;
+    if (it.kind === 'todo' && it.time) return { at: `${niceDay(it.date)} at ${niceTime(it.time)}` };
+    if (it.kind === 'todo' || it.kind === 'habit' || it.kind === 'chore') {
+      const skip = new Set(); // assume what's planned for earlier days gets done
+      for (let n = 0; n < 14; n++) {
+        const k = addDays(k0, n), plan = planDay(k, skip).plan, p = plan.find(x => x.id === it.id);
+        if (p) return { at: when(k, p.at), step: p.title };
+        plan.forEach(x => { if (x.kind === 'todo') skip.add(x.id); });
+      }
+    }
+    return null;
+  }
+  function handledMsg(it) {
+    const w = whenBack(it);
+    if (it.kind === 'list') return `Added ${joinAnd(it.items.map(x => x.t.toLowerCase()))} to ${it.title}. It’s there when you’re out.`;
+    if (it.kind === 'todo' && it.time) return `Handled ✓ I’ll remind you ${w.at}: ${it.title}.${NATIVE && !state.nudges ? ' Turn on nudges so your phone can buzz.' : ''}`;
+    if (it.kind === 'todo') {
+      const first = curStep(it)?.t;
+      if (w) return `Handled ✓ Back ${w.at}. First step ready: ${w.step}.`;
+      return `Handled ✓ ${it.date ? `Saved for ${niceDay(it.date)}` : 'Saved'}. First step ready: ${first || it.title}.`;
+    }
+    if (it.kind === 'event') return `Handled ✓ ${it.title}${it.date ? `, ${niceDay(it.date)}` : ''}${it.time ? ` at ${niceTime(it.time)}` : ''}. I’ll remind you an hour before.`;
+    if (it.kind === 'habit') return `Handled ✓ New habit: ${it.title}. ${w ? `First one ${w.at}.` : 'It shows on Today when it’s due.'} The tiny version counts.`;
+    if (it.kind === 'chore') return `Handled ✓ Chore: ${it.title}. ${w ? `First go ${w.at}.` : 'It shows on Today when it’s due.'}`;
+    return `Parked: ${it.title}. It waits here until you want it.`;
+  }
   function commitQuick(items) {
     const before = snapshot();
     const added = addItems(items);
@@ -934,16 +981,7 @@ ${existing}`;
     location.replace('#today');
     const it = added[0];
     if (!it) { toast('You already have that.'); return; }
-    let msg;
-    if (it.kind === 'list') msg = `Added ${joinAnd(it.items.map(x => x.t.toLowerCase()))} to ${it.title}.`;
-    else if (it.kind === 'todo' && it.time) msg = `I’ll remind you ${niceDay(it.date)} at ${niceTime(it.time)}: ${it.title}.${NATIVE && !state.nudges ? ' Turn on nudges so your phone can buzz.' : ''}`;
-    else if (it.kind === 'todo' && it.date) msg = `Saved for ${niceDay(it.date)}: ${it.title}.`;
-    else if (it.kind === 'todo') msg = `Saved: ${it.title}. It’ll come up when you have a moment.`;
-    else if (it.kind === 'event') msg = `Saved: ${it.title}${it.date ? `, ${niceDay(it.date)}` : ''}${it.time ? ` at ${niceTime(it.time)}` : ''}.`;
-    else if (it.kind === 'habit') msg = `New habit: ${it.title}. The tiny version counts.`;
-    else if (it.kind === 'chore') msg = `Added chore: ${it.title}.`;
-    else msg = `Parked: ${it.title}. Out of your head now.`;
-    undoable(msg, before);
+    undoable(handledMsg(it), before);
   }
 
   // "Not now" three times: ask the AI (Haiku) to make the step smaller.
@@ -1155,8 +1193,13 @@ ${existing}`;
     setkind: el => { const i = +el.dataset.i; state.pending[i] = convert(state.pending[i], el.dataset.k); save(); closeSheet(); render(); },
     drop: el => { state.pending.splice(+el.dataset.i, 1); save(); closeSheet(); render(); },
     accept: () => {
+      const before = snapshot();
       const add = addItems(state.pending); state.pending = null; state.draft = ''; save();
-      go('today'); toast(`Saved ${add.length} thing${add.length === 1 ? '' : 's'}. Nothing to hold in your head now.`);
+      go('today');
+      // Proof for the whole batch: everything is saved, and here's what comes first.
+      const firsts = add.filter(i => i.kind === 'todo' || i.kind === 'habit' || i.kind === 'chore').map(i => ({ i, w: whenBack(i) })).filter(x => x.w);
+      const next = firsts.find(x => x.w.step) || firsts[0];
+      undoable(`Handled ✓ ${add.length} thing${add.length === 1 ? '' : 's'} saved.${next ? ` First up ${next.w.at}: ${next.w.step || next.i.title}.` : ' Nothing to hold in your head now.'}`, before);
     },
     start: el => openFocus(find(el.dataset.id)),
     fdone: () => { closeFocus(); if (focusPick) completePick(focusPick, false); afterQuick(); },
@@ -1265,6 +1308,8 @@ ${existing}`;
       if (NATIVE) window.NPNative.shareFile(name, text).catch(() => toast('Couldn’t save the backup.'));
       else download(new Blob([text], { type: 'application/json' }), name);
     },
+    backstart: el => { state.back = ''; save(); const it = find(el.dataset.id); render(); if (it) openFocus(it); },
+    backok: () => { state.back = ''; save(); render(); },
     reset: () => { if (confirm('Erase everything on this phone? This can’t be undone unless you have a backup.')) { localStorage.removeItem(KEY); state = defaults(); go('today'); render(); } },
   };
   const C = {
@@ -1305,6 +1350,7 @@ ${existing}`;
   window.addEventListener('hashchange', route);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { stopListening(); return; }
+    checkAway();
     if (view !== 'dump') render(); // new day when you come back
   });
   // A new day starts at midnight even if the app stays open.
@@ -1337,5 +1383,6 @@ ${existing}`;
   };
   if (NATIVE) window.NPNative.reschedule();
   if (!NATIVE && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  checkAway();
   route();
 })();
