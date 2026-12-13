@@ -81,6 +81,7 @@
       const wait = clampInt(s.wait, 0, 365, 0);
       const out = { t: clipStr(s.t) || (wait ? 'Wait' : ''), min: wait ? 0 : clampInt(s.min, 1, 120, 10), wait, done: !!s.done, where: WHERE.includes(s.where) ? s.where : 'any' };
       if (isDay(s.until)) out.until = s.until;
+      if (isDay(s.doneOn)) out.doneOn = s.doneOn; // the day it was ticked off (the roadmap starts the next piece the day after)
       return out;
     }).filter(s => s.t);
   }
@@ -151,13 +152,55 @@
   function activeTodos(k) {
     const c = state.items.filter(t => t.kind === 'todo' && !todoDone(t) && !(t.snooze && t.snooze > k) && !(t.date && t.date > k))
       .filter(t => { const s = curStep(t); return !(s.wait && s.until > k); });
-    return c.sort((a, b) => (a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1
-      : (a.skips || 0) - (b.skips || 0) || (a.created < b.created ? -1 : 1));
+    return c.sort(byPriority);
   }
+  function byPriority(a, b) {
+    return (a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1
+      : (a.skips || 0) - (b.skips || 0) || (a.created < b.created ? -1 : 1);
+  }
+
+  // ---------- roadmap: every goal's pieces spread over the days ahead ----------
+  // One piece per goal per day, at most 3 pieces a day in all. Worked out fresh each time, so a missed day
+  // just moves the rest forward: progress never goes back, and nothing is ever "late" or "behind".
+  const PER_DAY = 3;
+  const pieceMin = s => s.wait ? 5 : s.min;
+  // Each piece is an equal share of the goal, so even the 2-minute first piece is a real jump.
+  const pct = (t, extra = 0) => Math.min(100, Math.round(100 * (t.steps.filter(s => s.done).length + extra) / (t.steps.length || 1)));
+  let roadSig = '', roadMemo = null;
+  function roadmap() {
+    const k0 = today(), sig = k0 + JSON.stringify(state.items);
+    if (sig === roadSig) return roadMemo;
+    const day = new Map(), finish = {}, used = {}; // day: "goalId:stepIndex" -> YYYY-MM-DD
+    const goals = state.items.filter(t => t.kind === 'todo' && !todoDone(t) && !t.time).sort(byPriority); // timed reminders keep their own time
+    for (const t of goals) {
+      let d = [k0, t.snooze, t.date].filter(Boolean).sort().pop(), last = null;
+      if (d === k0 && t.steps.some(s => s.doneOn === k0)) d = addDays(k0, 1); // today's piece is done: the next one is tomorrow
+      t.steps.forEach((s, i) => {
+        if (s.done) return;
+        if (s.wait) { const w = s.until || addDays(last || addDays(d, -1), s.wait); if (w > d) d = w; }
+        while ((used[d] || 0) >= PER_DAY) d = addDays(d, 1);
+        used[d] = (used[d] || 0) + 1; day.set(`${t.id}:${i}`, d); last = d; d = addDays(d, 1);
+      });
+      finish[t.id] = last;
+    }
+    roadSig = sig; return roadMemo = { day, finish, goals };
+  }
+  const stepDay = (t, s) => roadmap().day.get(`${t.id}:${t.steps.indexOf(s)}`);
+  // The pieces planned for day k, most important goal first.
+  const piecesOn = k => { const r = roadmap(), out = []; for (const t of r.goals) t.steps.forEach((s, i) => { if (!s.done && r.day.get(`${t.id}:${i}`) === k) out.push({ t, s }); }); return out; };
+  const doneToday = () => state.items.reduce((n, t) => n + (t.kind === 'todo' ? t.steps.filter(s => s.doneOn === today()).length : 0), 0);
+  // "On track for Fri", or a calm new date when the deadline no longer fits. Never "behind".
+  function track(t) {
+    const f = roadmap().finish[t.id]; if (!f) return null;
+    if (!t.due) return { txt: `Done by ${niceDay(f)}` };
+    if (f <= t.due) return { txt: `On track for ${niceDay(t.due)}` };
+    return { txt: `A calmer finish: ${niceDay(f)}`, fix: f };
+  }
+  const trackHtml = t => { const r = track(t); return r ? `<p class="m small track">${esc(r.txt)}${r.fix ? ` <button class="link inline" data-a="setdue" data-id="${t.id}" data-d="${r.fix}">Use this date</button>` : ''}</p>` : ''; };
   // The one thing to show on Today.
   // (A reminder set for later today waits in the list until about half an hour before.)
   const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
-  const nowPick = () => { const k = today(), m = nowMin(); if (resting(k)) return null; return activeTodos(k).find(t => !(t.date === k && t.time && toMin(t.time) > m + 30)) || null; };
+  const nowPick = () => { const k = today(), m = nowMin(); if (resting(k)) return null; return activeTodos(k).find(t => t.date === k && t.time && toMin(t.time) <= m + 30) || piecesOn(k)[0]?.t || null; };
   function countToday() { if (state.today.day !== today()) state.today = { day: today(), n: 0, more: false, rest: false }; return state.today; }
   const resting = k => k === today() && countToday().rest;
 
@@ -202,8 +245,7 @@
       gaps.push({ a: toMin(D.lunchStart), b: toMin(D.lunchEnd), lunch: true });
     // What needs a time, most important first.
     const queue = []; let todoMin = 0;
-    for (const t of activeTodos(k).filter(t => !(t.date === k && t.time) && !skip?.has(t.id)).slice(0, MAX_STEPS)) {
-      const s = curStep(t);
+    for (const { t, s } of piecesOn(k)) { // the roadmap already decided which pieces belong to this day
       const q = s.wait ? { min: 5, title: `Check: ${s.t}`, note: `Has it finished? (${t.title})`, where: 'any' }
         : { min: s.min, title: s.t, note: realSteps(t).length > 1 ? t.title : '', where: s.where || 'any' };
       if (todoMin + q.min > MAX_TODO_MIN) continue;
@@ -357,18 +399,21 @@
         <button class="btn g" data-a="more">One more</button></div>`;
     } else if (t) {
       const s = curStep(t), rs = realSteps(t), di = rs.filter(x => x.done).length;
+      const pcs = piecesOn(k), isPiece = pcs.some(p => p.t === t), dt = doneToday(), tot = dt + pcs.length;
+      const then = isPiece ? pcs.filter(p => p.t !== t).map(p => `<p class="m small then">Then: ${esc(p.s.wait ? `Check: ${p.s.t}` : p.s.t)} · ${pieceMin(p.s)} min</p>`).join('') : '';
       if (s.wait) {
         top = `<div class="card"><span class="label">Check</span><h1>Has this finished?</h1><p>${esc(s.t)}</p><p class="m small">${esc(t.title)}</p>
           <button class="btn p" data-a="waitdone" data-id="${t.id}">Yes, it’s done</button>
           <button class="btn g" data-a="waitmore" data-id="${t.id}">Not yet</button></div>`;
       } else {
-        top = `<div class="card"><span class="label">Now</span>
+        top = `<div class="card"><span class="label">Now${isPiece && tot > 1 ? ` · ${dt + 1} of ${tot} today` : ''}</span>
           <h1>${esc(s.t)}</h1>
-          <p class="m"><span class="mins">${s.min} min</span>${rs.length > 1 ? ` · ${esc(t.title)}` : ''}${t.due ? ` · by ${niceDay(t.due)}` : ''}</p>
+          <p class="m">${s.min} min${rs.length > 1 ? ` · ${esc(t.title)}` : ''}</p>
           ${t.why ? `<p class="m small why">${esc(t.why)}</p>` : ''}
-          ${rs.length > 1 ? `<div class="segs">${rs.map(x => `<i class="${x.done ? 'd' : ''}"></i>`).join('')}</div>` : ''}
+          ${rs.length > 1 ? `<div class="segs">${rs.map(x => `<i class="${x.done ? 'd' : ''}"></i>`).join('')}</div>
+          <p class="m small gain">Moves it ${pct(t)}% → ${pct(t, 1)}%</p>` : ''}${isPiece ? trackHtml(t) : ''}
           <button class="btn p" data-a="start" data-id="${t.id}">Start</button>
-          <button class="btn g" data-a="notnow" data-id="${t.id}">Not now</button></div>`;
+          <button class="btn g" data-a="notnow" data-id="${t.id}">Not now</button>${then}</div>`;
       }
     } else {
       top = `<div class="card calm"><h1>Nothing you need to do right now.</h1><p class="m">If something’s on your mind, tap the mic.</p></div>`;
@@ -408,7 +453,7 @@
     const prow = t => {
       const rs = realSteps(t), dn = rs.filter(s => s.done).length, s = curStep(t);
       return `<button class="row" data-a="go" data-v="p/${t.id}"><b>${esc(t.title)}</b>
-        <small>${s ? (s.wait ? `waiting: ${esc(s.t)}` : `next: ${esc(s.t)}`) : 'finished'}${t.due ? ` · by ${niceDay(t.due)}` : ''}</small>
+        <small>${s ? `${pct(t)}% · ${s.wait ? `waiting: ${esc(s.t)}` : `next: ${esc(s.t)}`}${track(t) ? ` · ${esc(track(t).txt.toLowerCase())}` : ''}` : 'finished'}</small>
         <div class="bar"><span data-w="${rs.length ? dn / rs.length * 100 : 0}"></span></div></button>`;
     };
     const lists = state.items.filter(i => i.kind === 'list');
@@ -425,13 +470,15 @@
     if (!t) return `<h1>Not found</h1><button class="btn" data-a="go" data-v="plans">Back to plans</button>`;
     const cur = curStep(t);
     return `<button class="link" data-a="go" data-v="plans" aria-label="Back to plans">‹ Plans</button>
-      <h1>${esc(t.title)}</h1>${t.due ? `<p class="m">Done by ${niceDay(t.due)}</p>` : ''}
+      <h1>${esc(t.title)}</h1><p class="m">${pct(t)}% of the way there</p><div class="bar"><span data-w="${pct(t)}"></span></div>${trackHtml(t)}
       <div class="path">
-        ${t.steps.map((s, i) => `<button class="node ${s.done ? 'done' : s === cur ? 'now' : ''} ${s.wait ? 'wait' : ''}" data-a="step" data-id="${t.id}" data-i="${i}">
-          <span class="dot"></span><span>${s === cur && !s.wait ? '<span class="tag">Start here</span>' : ''}<b>${esc(s.t)}</b>
-          <small>${s.wait ? `about ${s.wait >= 14 ? Math.round(s.wait / 7) + ' weeks' : s.wait + ' days'}${s.until && !s.done ? ` · check ${niceDay(s.until)}` : ''}` : `${s.min} min`}</small></span></button>`).join('')}
-        ${t.due ? `<div class="node"><span class="dot"></span><span><b>Done by ${niceDay(t.due)}</b></span></div>` : ''}
+        ${t.steps.map((s, i) => { const d = !s.done ? stepDay(t, s) : null;
+          return `<button class="node ${s.done ? 'done' : s === cur ? 'now' : 'later'} ${s.wait ? 'wait' : ''}" data-a="step" data-id="${t.id}" data-i="${i}">
+          <span class="dot"></span><span>${s === cur ? '<span class="tag">You’re here</span>' : ''}<b>${esc(s.t)}</b>
+          <small>${s.wait ? `about ${s.wait >= 14 ? Math.round(s.wait / 7) + ' weeks' : s.wait + ' days'}${s.until && !s.done ? ` · check ${niceDay(s.until)}` : ''}` : `${s.min} min`}${d && d !== today() ? ` · ${niceDay(d)}` : ''}</small></span></button>`; }).join('')}
+        ${!todoDone(t) && (t.due || roadmap().finish[t.id]) ? `<div class="node finish"><span class="dot"></span><span><b>Finish line · ${niceDay(t.due || roadmap().finish[t.id])}</b></span></div>` : ''}
       </div>
+      <label class="field">Finish by<input type="date" value="${t.due || ''}" data-change="due" data-id="${t.id}"></label>
       <p class="m small">Tap a step to tick it off.</p>
       <div class="sp"></div>
       <button class="btn g danger" data-a="del" data-id="${t.id}">Remove this plan</button>`;
@@ -496,15 +543,15 @@
   function sheet(html) { const s = $('#sheet'); s.querySelector('.sheet-body').innerHTML = html; s.hidden = false; }
   function closeSheet() { $('#sheet').hidden = true; }
   let toastTimer;
-  function toast(msg, undo) {
+  function toast(msg, undo, extra = '') {
     const t = $('#toast');
-    t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button data-a="undo">Undo</button>' : ''}`;
+    t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button data-a="undo">Undo</button>' : ''}${extra}`;
     t.hidden = false; lastUndo = undo || null;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; lastUndo = null; }, undo ? (msg.length > 70 ? 9000 : 6000) : 3000);
   }
   let lastUndo = null;
   const snapshot = () => JSON.stringify({ items: state.items, today: state.today });
-  const undoable = (msg, before) => toast(msg, () => { const b = JSON.parse(before); state.items = b.items; state.today = b.today; save(); render(); });
+  const undoable = (msg, before, extra) => toast(msg, () => { const b = JSON.parse(before); state.items = b.items; state.today = b.today; save(); render(); }, extra);
 
   // ---------- focus timer (used by "Start" and by "I have some time") ----------
   // A pick is one thing to do: { type: 'todo' | 'chore' | 'habit', id, title, sub, min, partial }
@@ -612,16 +659,21 @@
   function finishStep(t) {
     const before = snapshot();
     const s = curStep(t); if (!s) return;
-    s.done = true; t.skips = 0; t.snooze = null;
+    const from = pct(t);
+    s.done = true; s.doneOn = today(); t.skips = 0; t.snooze = null;
     const ct = countToday(); ct.n++;
     save(); render();
     undoable(todoDone(t) ? `“${t.title}” is finished. That’s one less thing on your mind.` : 'Done. That counts.', before);
-    // Ask once what's next, instead of nudging again. "Later" = tomorrow, so nothing buzzes today.
+    // Show the jump on the path, then the next piece. It's planned for tomorrow, so nothing more is asked of today.
     const nx = curStep(t);
-    if (nx && !nx.wait && !quick) sheet(`<h2>Step done. Nice.</h2><p class="m">Next: ${esc(nx.t)} (${nx.min} min)</p>
-      <button class="btn p" data-a="nextnow" data-id="${t.id}">Do it now</button>
-      <button class="btn" data-a="nextlater" data-id="${t.id}">Later</button>
-      <p class="m small">Later means it comes back tomorrow. Nothing buzzes about it today.</p>`);
+    if (nx && !quick) {
+      const d = stepDay(t, nx), to = pct(t);
+      sheet(`<h2>You’re here now</h2><div class="bar"><span data-w="${to}"></span></div><p class="m small">${esc(t.title)} · ${from}% → ${to}%</p>
+        <p class="m">Next: ${esc(nx.wait ? `Check: ${nx.t}` : nx.t)}</p><p class="m small">${d ? cap1(niceDay(d)) : 'Soon'} · ${pieceMin(nx)} min</p>
+        ${nx.wait ? '' : `<button class="btn p" data-a="nextnow" data-id="${t.id}">Do it now</button>`}
+        <button class="btn ${nx.wait ? 'p' : 'g'}" data-a="close">${d === addDays(today(), 1) ? 'Tomorrow is fine' : 'Okay'}</button>`);
+      document.querySelectorAll('#sheet [data-w]').forEach(el => { el.style.width = Math.round(+el.dataset.w) + '%'; });
+    }
   }
 
   function fixSheet(i) {
@@ -854,7 +906,7 @@ Sort every distinct thing into exactly one kind:
 - habit: something they want to do regularly to become a certain kind of person (exercise, reading, prayer, Quran, journaling).
   Atomic Habits / Tiny Habits rules: "tiny" is a 2-minute version that still counts ("1 page", "put gym shoes on"). "anchor" ties it to something they already do ("after Fajr", "after work", "after brushing teeth"); use their words if they gave a time. "days": weekday numbers 0=Sun..6=Sat when they named days or a count per week (spread them out); [] means every day.
 - chore: maintenance that repeats and is never "finished" (laundry, dishes, bins, cleaning, food shopping). "every": realistic days between doing it. "enough": the smallest version that counts as done ("1 load", "10 minutes"). Chores are morally neutral: never shame.
-- todo: a one-off thing to get done. "steps": the next actions in order. The first step must be tiny and physical, under 10 minutes ("Find your old passport"). Each step starts with a verb and is one visible action. 1 step for a simple task, up to 8 for a project. min = realistic minutes (rounded to 5, max 60). Use wait_days > 0 (and min 0) for steps that are waiting on someone else, like "Wait for the post". "due": YYYY-MM-DD only if they gave a date or deadline, else null. If a deadline is a month ("runs out in March"), set due a couple of weeks before it.
+- todo: a one-off thing to get done. "steps": the next actions in order. The first step must be tiny and physical, under 5 minutes ("Find your old passport"). Each step starts with a verb and is one concrete, physical action. Each step is one day's piece of the project, so split anything longer than 25 minutes. 1 step for a simple task, up to 12 for a project. min = realistic minutes (max 25). Use wait_days > 0 (and min 0) for steps that are waiting on someone else, like "Wait for the post". "due": YYYY-MM-DD only if they gave a date or deadline, else null. If a deadline is a month ("runs out in March"), set due a couple of weeks before it.
   "why": one short line, in their own words where possible, of why this todo matters to them ("so the March trip is safe"); "" if unclear. Never invent a reason.
   Each step's "where": where it can be done: "phone" (a call or text), "computer" (email, forms, booking online), "out" (shops, post office, any errand), "home" (needs to be at home), or "any".
   For a habit, "time" is HH:MM 24h only if they gave a clock time for it ("gym at 6pm"), else null; its "where" is where it happens ("out" for the gym, "any" for reading).
@@ -965,7 +1017,8 @@ ${existing}`;
     if (it.kind === 'list') return `Added ${joinAnd(it.items.map(x => x.t.toLowerCase()))} to ${it.title}. It’s there when you’re out.`;
     if (it.kind === 'todo' && it.time) return `Handled ✓ I’ll remind you ${w.at}: ${it.title}.${NATIVE && !state.nudges ? ' Turn on nudges so your phone can buzz.' : ''}`;
     if (it.kind === 'todo') {
-      const first = curStep(it)?.t;
+      const first = curStep(it)?.t, f = roadmap().finish[it.id];
+      if (it.steps.length > 1 && f) return `Handled ✓ ${it.title}: ${it.steps.length} small pieces, one a day, ${it.due && f <= it.due ? `on track for ${niceDay(it.due)}` : `done by ${niceDay(f)}`}. First: ${first} (${pieceMin(curStep(it))} min)${w ? `, ${w.at}` : ''}.`;
       if (w) return `Handled ✓ Back ${w.at}. First step ready: ${w.step}.`;
       return `Handled ✓ ${it.date ? `Saved for ${niceDay(it.date)}` : 'Saved'}. First step ready: ${first || it.title}.`;
     }
@@ -981,7 +1034,7 @@ ${existing}`;
     location.replace('#today');
     const it = added[0];
     if (!it) { toast('You already have that.'); return; }
-    undoable(handledMsg(it), before);
+    undoable(handledMsg(it), before, it.kind === 'todo' && it.steps.length > 1 ? `<button data-a="go" data-v="p/${it.id}">Change</button>` : '');
   }
 
   // "Not now" three times: ask the AI (Haiku) to make the step smaller.
@@ -1253,7 +1306,7 @@ ${existing}`;
     },
     smaller: el => { closeSheet(); makeSmaller(find(el.dataset.id)); },
     nextnow: el => { const t = find(el.dataset.id); closeSheet(); if (t) openFocus(t); },
-    nextlater: el => { const t = find(el.dataset.id); if (t) { t.snooze = addDays(today(), 1); save(); render(); } closeSheet(); toast('Okay. It’s back tomorrow. Rest now.'); },
+    setdue: el => { const t = find(el.dataset.id); if (!t) return; t.due = el.dataset.d; save(); render(); toast(`Okay. New finish: ${niceDay(t.due)}. Still on track.`); },
     later: el => { const t = find(el.dataset.id); t.snooze = addDays(today(), 7); t.skips = 0; save(); closeSheet(); render(); toast('Moved to next week.'); },
     // Parking keeps the steps (and what's ticked off), so un-parking picks up where you left off.
     park: el => { const t = find(el.dataset.id); const before = snapshot(); state.items[state.items.indexOf(t)] = { ...convert(t, 'park'), id: t.id, note: 'Parked from your plans', steps: t.steps, due: t.due }; save(); closeSheet(); render(); undoable('Parked. It’s safe in Plans.', before); },
@@ -1262,12 +1315,12 @@ ${existing}`;
       state.items[state.items.indexOf(t)] = { ...fresh, id: t.id, steps: t.steps?.length && !todoDone(t) ? t.steps : fresh.steps, due: t.due && t.due >= today() ? t.due : null };
       save(); closeSheet(); render(); toast('Added to your to-dos.');
     },
-    waitdone: el => { const t = find(el.dataset.id); curStep(t).done = true; save(); render(); toast('Good. On to the next step.'); },
+    waitdone: el => { const t = find(el.dataset.id), s = curStep(t); s.done = true; s.doneOn = today(); save(); render(); toast('Good. On to the next step.'); },
     waitmore: el => { const t = find(el.dataset.id); curStep(t).until = addDays(today(), 3); save(); render(); toast('I’ll ask again in 3 days.'); },
     more: () => { countToday().more = true; save(); render(); },
     habit: el => { const h = find(el.dataset.id), k = today(); h.log = h.log || {}; if (h.log[k]) delete h.log[k]; else h.log[k] = 1; save(); closeSheet(); render(); if (h.log[k]) toast('Done. That counts.'); },
     chore: el => { const c = find(el.dataset.id), k = today(); if (c.last === k) c.last = c.prev || null; else { c.prev = c.last; c.last = k; } save(); closeSheet(); render(); if (c.last === k) toast('Done. That counts.'); },
-    step: el => { const t = find(el.dataset.id), s = t.steps[+el.dataset.i]; const before = snapshot(); s.done = !s.done; if (!s.wait) { const ct = countToday(); ct.n = Math.max(0, ct.n + (s.done ? 1 : -1)); } save(); render(); undoable(s.done ? 'Ticked off.' : 'Un-ticked.', before); },
+    step: el => { const t = find(el.dataset.id), s = t.steps[+el.dataset.i]; const before = snapshot(); s.done = !s.done; if (s.done) s.doneOn = today(); else delete s.doneOn; if (!s.wait) { const ct = countToday(); ct.n = Math.max(0, ct.n + (s.done ? 1 : -1)); } save(); render(); undoable(s.done ? 'Ticked off.' : 'Un-ticked.', before); },
     item: el => { const it = find(el.dataset.id); if (it?.kind === 'list') { closeSheet(); go('l/' + it.id); } else itemSheet(it); },
     tdone: el => { const t = find(el.dataset.id); if (t && curStep(t)) finishStep(t); },
     litem: el => {
@@ -1313,6 +1366,7 @@ ${existing}`;
     reset: () => { if (confirm('Erase everything on this phone? This can’t be undone unless you have a backup.')) { localStorage.removeItem(KEY); state = defaults(); go('today'); render(); } },
   };
   const C = {
+    due: el => { const t = find(el.dataset.id); if (!t) return; t.due = isDay(el.value) ? el.value : null; save(); render(); const r = track(t); if (r) toast(`${r.txt}.`); },
     draft: el => { state.draft = el.value; state.draftAt = Date.now(); save(); },
     rename: el => { const i = +el.dataset.i, it = state.pending[i]; it.title = cap1(el.value.trim().slice(0, 120)) || it.title; save(); render(); fixSheet(i); },
     'habit-time': el => { const h = find(el.dataset.id); if (!h) return; h.time = isTime(el.value) ? el.value : null; save(); render(); },
