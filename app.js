@@ -184,7 +184,7 @@
     const habits = state.items.filter(h => h.kind === 'habit' && habitDue(h, k) && !h.log?.[k]);
     for (const h of habits) if (h.time) {
       busy.push([toMin(h.time), toMin(h.time) + 15]);
-      if (toMin(h.time) >= from) plan.push({ at: toMin(h.time), min: 15, title: h.title, note: h.tiny ? `Tiny version: ${h.tiny}` : '', id: h.id, kind: 'habit' });
+      if (toMin(h.time) >= from) plan.push({ at: toMin(h.time), min: 15, title: h.title, note: h.tiny ? `Tiny version: ${h.tiny}` : '', id: h.id, kind: 'habit', fixed: true });
     }
     // To-dos with a reminder time ("remind me at 6") keep that exact time.
     const nowM = isToday ? now.getHours() * 60 + now.getMinutes() : -1;
@@ -459,7 +459,7 @@
       </div>
       <div class="box"><h2>Reminders</h2><p class="m small">${esc(dayLine())}</p>
         <button class="btn" data-a="day">Change my hours</button>
-        ${NATIVE ? `<label class="toggle"><input type="checkbox" ${state.nudges ? 'checked' : ''} data-change="nudges"><span><b>Nudges</b><br><small>A gentle buzz for each planned thing</small></span></label>
+        ${NATIVE ? `<label class="toggle"><input type="checkbox" ${state.nudges ? 'checked' : ''} data-change="nudges"><span><b>Nudges</b><br><small>One morning buzz, plus times you set</small></span></label>
           ${state.nudges ? `<button class="btn g" data-a="ntest">Send a test nudge (in 10 seconds)</button>` : ''}`
         : `<button class="btn g" data-a="loop">Add the daily “set reminders” nudge again</button>`}
       </div>
@@ -595,6 +595,12 @@
     const ct = countToday(); ct.n++;
     save(); render();
     undoable(todoDone(t) ? `“${t.title}” is finished. That’s one less thing on your mind.` : 'Done. That counts.', before);
+    // Ask once what's next, instead of nudging again. "Later" = tomorrow, so nothing buzzes today.
+    const nx = curStep(t);
+    if (nx && !nx.wait && !quick) sheet(`<h2>Step done. Nice.</h2><p class="m">Next: ${esc(nx.t)} (${nx.min} min)</p>
+      <button class="btn p" data-a="nextnow" data-id="${t.id}">Do it now</button>
+      <button class="btn" data-a="nextlater" data-id="${t.id}">Later</button>
+      <p class="m small">Later means it comes back tomorrow. Nothing buzzes about it today.</p>`);
   }
 
   function fixSheet(i) {
@@ -618,10 +624,10 @@
     const rows = plan.map(p => `<div class="prow"><span class="ptime">${niceTime(toHM(p.at))}</span><div><b>${esc(p.title)}</b>
       <small>${esc([`${p.min} min`, p.note].filter(Boolean).join(' · '))}</small></div></div>`).join('');
     sheet(`<h2>${plan.length ? 'Your nudges for today' : 'Nothing to nudge about today'}</h2>
-      ${plan.length ? `<p class="m small">${NATIVE && state.nudges ? 'Your phone buzzes at each time. This updates by itself when things change.' : 'Your phone buzzes at each time.'}</p><div class="plan">${rows}</div>` : `<p class="m small">Nothing is due, or there’s no free time left today.</p>`}
+      ${plan.length ? `<p class="m small">${NATIVE && state.nudges ? 'Your phone buzzes once in the morning, and at times you set yourself. The rest waits quietly here.' : 'Your phone buzzes at each time.'}</p><div class="plan">${rows}</div>` : `<p class="m small">Nothing is due, or there’s no free time left today.</p>`}
       ${left.length ? `<p class="m small">${left.length} more didn’t fit. That’s fine, they’ll wait.</p>` : ''}
       ${!NATIVE && !state.loopAdded ? `<p class="m small">Also adds a daily ${niceTime(state.day.start)} nudge to set the next day’s reminders.</p>` : ''}
-      ${NATIVE ? (state.nudges ? '' : `<button class="btn p" data-a="remind">Turn on nudges</button><p class="m small">Every day, from now on. A gentle buzz at each time, with Start, Done and “In 30 min”.</p>`)
+      ${NATIVE ? (state.nudges ? '' : `<button class="btn p" data-a="remind">Turn on nudges</button><p class="m small">Every day, from now on. One calm buzz each morning, plus the times you set. Never a repeat.</p>`)
         : plan.length || !state.loopAdded ? `${state.calDay === today() ? `<button class="btn" data-a="remind">Add again (only if things changed)</button>` : `<button class="btn p" data-a="remind">Add to my calendar</button>`}` : ''}
       <button class="link quiet" data-a="day">${esc(dayLine())} · change</button>
       <button class="btn g" data-a="close">Close</button>`);
@@ -1009,16 +1015,15 @@ ${existing}`;
     ];
     return { title: `${p.min} min · ${p.title}`, desc: lines.filter(Boolean).join('\n') };
   }
-  const AGAIN_MIN = 20; // one gentle second nudge if the first one was missed
   async function exportDay() {
     if (NATIVE) {
       if (!(await window.NPNative.turnOn())) { toast('Notifications are off for NeuroPlan. You can allow them in your phone’s settings.'); return; }
       state.nudges = true; state.calDay = today(); save(); closeSheet(); render();
-      toast('Nudges are on. Tap one to start, or “In 30 min” if now’s not good.');
+      toast('Nudges are on. One calm buzz each morning, plus times you set.');
       return;
     }
     const k = today(), { plan } = planDay(k);
-    const evs = plan.map(p => ({ uid: `${p.id}-${k}-${toHM(p.at).replace(':', '')}`, date: k, time: toHM(p.at), min: p.min, ...eventText(p), alarm: 0, again: AGAIN_MIN }));
+    const evs = plan.map(p => ({ uid: `${p.id}-${k}-${toHM(p.at).replace(':', '')}`, date: k, time: toHM(p.at), min: p.min, ...eventText(p), alarm: 0 }));
     const withLoop = !state.loopAdded;
     if (withLoop) evs.push(loopEvent());
     if (!evs.length) { toast('Nothing to remind you about today.'); return; }
@@ -1202,6 +1207,8 @@ ${existing}`;
       save(); render(); undoable('Moved to tomorrow. That’s okay.', before);
     },
     smaller: el => { closeSheet(); makeSmaller(find(el.dataset.id)); },
+    nextnow: el => { const t = find(el.dataset.id); closeSheet(); if (t) openFocus(t); },
+    nextlater: el => { const t = find(el.dataset.id); if (t) { t.snooze = addDays(today(), 1); save(); render(); } closeSheet(); toast('Okay. It’s back tomorrow. Rest now.'); },
     later: el => { const t = find(el.dataset.id); t.snooze = addDays(today(), 7); t.skips = 0; save(); closeSheet(); render(); toast('Moved to next week.'); },
     // Parking keeps the steps (and what's ticked off), so un-parking picks up where you left off.
     park: el => { const t = find(el.dataset.id); const before = snapshot(); state.items[state.items.indexOf(t)] = { ...convert(t, 'park'), id: t.id, note: 'Parked from your plans', steps: t.steps, due: t.due }; save(); closeSheet(); render(); undoable('Parked. It’s safe in Plans.', before); },

@@ -75,19 +75,15 @@
   function buildList() {
     const np = NP(), s = np.state, out = [], now = Date.now();
     const k0 = np.today(), snoozed = new Set(laters().map(l => l.extra?.id).filter(Boolean)); // "In 30 min" replaces the planned nudge
-    const AGAIN = 20 * 60e3; // one gentle second nudge if the first one was missed
     for (let d = 0; d < 7; d++) {
       const k = np.addDays(k0, d);
-      if (d < 2) { // today and tomorrow: each planned thing gets its own nudge
+      if (d < 2) { // today and tomorrow: one morning summary; only things YOU gave a time buzz on their own
         const { plan } = np.planDay(k);
-        plan.forEach((p, i) => {
+        plan.forEach(p => {
+          if (!p.fixed) return; // planned-for-you slots stay quiet in Today: no buzz, never a repeat
           const when = at(k, np.toHM(p.at)); if (when <= now || snoozed.has(p.id)) return;
           const { title, desc } = np.eventText(p);
           out.push({ at: when, title, body: bodyOf(desc), extra: { id: p.id, kind: p.kind }, actions: true });
-          // Missed it? Ask once more 20 minutes later, unless the next thing is about to start. Doing it cancels this.
-          const again = new Date(when.getTime() + AGAIN), next = plan[i + 1] ? at(k, np.toHM(plan[i + 1].at)) : null;
-          if ((!next || next - again >= 5 * 60e3) && again < at(k, s.day.end))
-            out.push({ at: again, title: `Still a good time? ${title}`, body: 'No pressure. Start now, or pick another time.', extra: { id: p.id, kind: p.kind }, actions: true });
         });
         const first = plan.find(p => at(k, np.toHM(p.at)) > now);
         const morning = at(k, s.day.start);
