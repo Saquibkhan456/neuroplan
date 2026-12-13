@@ -1,4 +1,4 @@
-// NeuroPlan v1.8: say what's on your mind, the app sorts it, you see one thing at a time.
+// NeuroPlan v1.9: say what's on your mind, the app sorts it, you see one thing at a time.
 // All data stays in this browser (localStorage). The AI is off unless you turn it on and add your own key.
 (() => {
   'use strict';
@@ -81,7 +81,10 @@
       const wait = clampInt(s.wait, 0, 365, 0);
       const out = { t: clipStr(s.t) || (wait ? 'Wait' : ''), min: wait ? 0 : clampInt(s.min, 1, 120, 10), wait, done: !!s.done, where: WHERE.includes(s.where) ? s.where : 'any' };
       if (isDay(s.until)) out.until = s.until;
-      if (isDay(s.doneOn)) out.doneOn = s.doneOn; // the day it was ticked off (the roadmap starts the next piece the day after)
+      if (isDay(s.doneOn)) out.doneOn = s.doneOn;
+      if (+s.took > 0) out.took = clampInt(s.took, 1, 600, 1); // real minutes it took (to learn durations)
+      if (+s.spent > 0) out.spent = clampInt(s.spent, 1, 600, 1); // minutes put in before pausing
+      if (clipStr(s.pickup, 120)) out.pickup = clipStr(s.pickup, 120); // "where did you stop?"  // the day it was ticked off (the roadmap starts the next piece the day after)
       return out;
     }).filter(s => s.t);
   }
@@ -101,7 +104,7 @@
         const steps = cleanSteps(x.steps);
         const date = dayOrNull(x.date); // optional reminder: the day (and time) to bring it up
         return { ...base, steps: steps.length ? steps : [{ t: `Start: ${title}`, min: 10, wait: 0, done: false, where: 'any' }], due: dayOrNull(x.due), skips: clampInt(x.skips, 0, 99, 0), snooze: dayOrNull(x.snooze), why: clipStr(x.why, 120),
-          date, time: date && isTime(x.time) ? x.time : null };
+          date, time: date && isTime(x.time) ? x.time : null, ...(+x.later > Date.now() ? { later: +x.later } : {}) }; // later: "wrong time", back in a few hours
       }
       case 'list': return { ...base, items: (Array.isArray(x.items) ? x.items : []).slice(0, 300).filter(o => o && typeof o === 'object').map(o => ({ t: cap1(clipStr(o.t, 80)), done: !!o.done })).filter(o => o.t) };
       case 'event': return { ...base, date: dayOrNull(x.date), time: isTime(x.time) ? x.time : null, dur: clampInt(x.dur, 5, 1440, 60) };
@@ -165,7 +168,8 @@
   const PER_DAY = 3;
   const pieceMin = s => s.wait ? 5 : s.min;
   // Each piece is an equal share of the goal, so even the 2-minute first piece is a real jump.
-  const pct = (t, extra = 0) => Math.min(100, Math.round(100 * (t.steps.filter(s => s.done).length + extra) / (t.steps.length || 1)));
+  // Time put in before a pause moves a piece a little too (never all the way).
+  const pct = (t, plus) => Math.min(100, Math.round(100 * t.steps.reduce((n, s) => n + (s.done || s === plus ? 1 : Math.min(0.8, (s.spent || 0) / (pieceMin(s) || 1))), 0) / (t.steps.length || 1)));
   let roadSig = '', roadMemo = null;
   function roadmap() {
     const k0 = today(), sig = k0 + JSON.stringify(state.items);
@@ -200,7 +204,7 @@
   // The one thing to show on Today.
   // (A reminder set for later today waits in the list until about half an hour before.)
   const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
-  const nowPick = () => { const k = today(), m = nowMin(); if (resting(k)) return null; return activeTodos(k).find(t => t.date === k && t.time && toMin(t.time) <= m + 30) || piecesOn(k)[0]?.t || null; };
+  const nowPick = () => { const k = today(), m = nowMin(); if (resting(k)) return null; return activeTodos(k).find(t => t.date === k && t.time && toMin(t.time) <= m + 30) || piecesOn(k).find(p => !(p.t.later > Date.now()))?.t || null; };
   function countToday() { if (state.today.day !== today()) state.today = { day: today(), n: 0, more: false, rest: false }; return state.today; }
   const resting = k => k === today() && countToday().rest;
 
@@ -391,9 +395,21 @@
           <button class="btn p" data-a="backstart" data-id="${e.t.id}">Start with this</button>` : ''}
         <button class="btn ${e ? 'g' : 'p'}" data-a="backok">Show me today</button></div>`;
     }
+    // A finite day: "Today: 3 pieces · about 35 min", one tick per piece. When they're done (or it's late), the day closes.
+    const pcsAll = piecesOn(k), dtAll = doneToday(), totAll = dtAll + pcsAll.length;
+    const minsAll = state.items.reduce((n, x) => n + (x.kind === 'todo' ? x.steps.filter(s => s.doneOn === k).reduce((a, s) => a + pieceMin(s), 0) : 0), 0) + pcsAll.reduce((a, p) => a + pieceMin(p.s), 0);
+    const dayline = totAll && !ct.rest ? `<p class="dayline">${pcsAll.length ? `Today: ${totAll} piece${totAll === 1 ? '' : 's'} · about ${minsAll} min` : 'Today’s pieces are done ✓'} <span class="ticks">${'<i class="d"></i>'.repeat(dtAll)}${'<i></i>'.repeat(pcsAll.length)}</span></p>` : '';
+    const evening = !ct.rest && !ct.more && !(t && t.time) && ((dtAll > 0 && !pcsAll.length) || nowMin() >= toMin(state.day.end) - 120);
     if (ct.rest) {
       top = `<div class="card calm"><h1>Today was enough.</h1><p class="m">Everything waits for tomorrow. No more nudges today. Rest is part of the plan.</p>
         <button class="btn g" data-a="unrest">Actually, I’m back</button></div>`;
+    } else if (evening) {
+      const tm = [...pcsAll, ...piecesOn(addDays(k, 1))].slice(0, 2).map(p => p.s.wait ? `check ${p.s.t}` : p.s.t);
+      top = `<div class="card evening"><h1>Today’s done.</h1>
+        <p class="m">${tm.length ? `Tomorrow: ${esc(joinAnd(tm))}.` : 'Nothing is planned for tomorrow yet.'}${pcsAll.length ? ' What’s left moves there by itself.' : ''}</p>
+        <p class="m">You can put it down now.</p>
+        <button class="btn p" data-a="rest">Put it down</button>
+        <button class="link quiet" data-a="more">One more thing</button></div>`;
     } else if (ct.n >= 3 && !ct.more && t) {
       top = `<div class="card calm"><h1>3 things done today.</h1><p class="m">That’s a good day. Anything else is a bonus.</p>
         <button class="btn g" data-a="more">One more</button></div>`;
@@ -406,14 +422,15 @@
           <button class="btn p" data-a="waitdone" data-id="${t.id}">Yes, it’s done</button>
           <button class="btn g" data-a="waitmore" data-id="${t.id}">Not yet</button></div>`;
       } else {
-        top = `<div class="card"><span class="label">Now${isPiece && tot > 1 ? ` · ${dt + 1} of ${tot} today` : ''}</span>
+        top = `<div class="card"><span class="label">Now</span>
           <h1>${esc(s.t)}</h1>
-          <p class="m">${s.min} min${rs.length > 1 ? ` · ${esc(t.title)}` : ''}</p>
+          <p class="m"><span class="mins">${s.min} min</span>${rs.length > 1 ? ` · ${esc(t.title)}` : ''}</p>
           ${t.why ? `<p class="m small why">${esc(t.why)}</p>` : ''}
           ${rs.length > 1 ? `<div class="segs">${rs.map(x => `<i class="${x.done ? 'd' : ''}"></i>`).join('')}</div>
-          <p class="m small gain">Moves it ${pct(t)}% → ${pct(t, 1)}%</p>` : ''}${isPiece ? trackHtml(t) : ''}
-          <button class="btn p" data-a="start" data-id="${t.id}">Start</button>
-          <button class="btn g" data-a="notnow" data-id="${t.id}">Not now</button>${then}</div>`;
+          <p class="m small gain">Moves it ${pct(t)}% → ${pct(t, s)}%</p>` : ''}${isPiece ? trackHtml(t) : ''}
+          ${s.pickup ? `<p class="m small pickup">Pick up: ${esc(s.pickup)}</p>` : ''}
+          <button class="btn p" data-a="start" data-id="${t.id}">Just start (2 min)</button>
+          <button class="btn g" data-a="whynot" data-id="${t.id}">Not now</button>${then}</div>`;
       }
     } else {
       top = `<div class="card calm"><h1>Nothing you need to do right now.</h1><p class="m">If something’s on your mind, tap the mic.</p></div>`;
@@ -442,7 +459,7 @@
       ${reminded ? `<p class="m small remind">✓ ${NATIVE ? 'Nudges are on.' : 'Today’s reminders are in your calendar.'} <button class="link inline" data-a="plan">See them</button></p>` : ''}`;
     if (ct.rest) return `<p class="date">${WDL[d.getDay()]}</p>${top}${ev.length ? `<p class="sub">Still on today</p><div>${ev.map(e => `<div class="tick"><span class="ring ev">${esc(niceTime(e.time) || 'today')}</span><div><b>${esc(e.title)}</b><small>Appointment</small></div></div>`).join('')}</div>` : ''}`;
     const fresh = t || open.length ? `<button class="link quiet" data-a="rest">Rough day? Fresh start</button>` : '';
-    return `<p class="date">${WDL[d.getDay()]}</p>${top}${actions}${list}${fresh}`;
+    return `<p class="date">${WDL[d.getDay()]}</p>${evening && pcsAll.length ? '' : dayline}${top}${evening ? '' : actions}${list}${evening ? '' : fresh}`;
   }
 
   function vPlans() {
@@ -536,7 +553,7 @@
         <label class="btn">Load a backup file<input type="file" accept="application/json" data-change="import" hidden></label>
       </div>
       <div class="box"><h2>Start fresh</h2><button class="btn danger" data-a="reset">Erase everything on this phone</button></div>
-      <p class="m small">NeuroPlan v1.8</p>`;
+      <p class="m small">NeuroPlan v1.9</p>`;
   }
 
   // ---------- sheets, focus, toast ----------
@@ -556,33 +573,54 @@
   // ---------- focus timer (used by "Start" and by "I have some time") ----------
   // A pick is one thing to do: { type: 'todo' | 'chore' | 'habit', id, title, sub, min, partial }
   // partial = the step is longer than the time you have, so you just start it.
-  let focusTimer = null, focusPick = null;
+  // The timer counts UP and softly fills toward the guess, then calmly carries on. Nothing to fail.
+  let focusTimer = null, focusPick = null, focusStart = 0;
+  const focusMin = () => Math.round((Date.now() - focusStart) / 60e3);
   function startFocus(p, minutes) {
-    focusPick = p;
-    const end = Date.now() + minutes * 60e3;
+    focusPick = p; focusStart = Date.now();
+    const est = Math.max(1, minutes);
     $('#toast').hidden = true; closeSheet();
     const f = $('#focus');
-    f.innerHTML = `<p class="m">${esc(p.sub || '')}</p><div class="sp"></div><h1>${esc(p.title)}</h1><div class="clock" id="clock"></div>
-      <p class="m">${p.partial ? `Just the first ${minutes} minutes. Stopping after is fine.` : `Just ${minutes} minutes. You can stop after.`}</p><div class="sp"></div>
+    f.innerHTML = `<p class="m">${esc(p.sub || '')}</p><div class="sp"></div><h1>${esc(p.title)}</h1>${p.pickup ? `<p class="m small pickup">Pick up: ${esc(p.pickup)}</p>` : ''}
+      <div class="clock up" id="clock"></div><div class="bar soft"><span id="ffill"></span></div>
+      <p class="m" id="fnote">${p.partial ? `Just the first ${minutes} minutes. Stopping after is fine.` : 'Two minutes is enough. Keep going only if you want to.'}</p><div class="sp"></div>
       ${p.partial ? `<button class="btn p" data-a="fdone">I finished it</button><button class="btn" data-a="fpart">I made a start</button>`
         : `<button class="btn p" data-a="fdone">Done</button>`}
-      <button class="btn g" data-a="fclose">Stop for now</button>`;
+      <button class="btn g" data-a="fclose">Pause here</button>`;
     f.hidden = false;
-    const tick = () => { const left = Math.max(0, end - Date.now()), el = $('#clock'); if (el) el.textContent = left ? `${Math.floor(left / 60e3)}:${pad(Math.floor(left / 1e3) % 60)}` : 'Time’s up. Done, or keep going?'; };
+    let past = false;
+    const tick = () => {
+      const sec = Math.floor((Date.now() - focusStart) / 1e3), m = Math.floor(sec / 60), el = $('#clock'), fill = $('#ffill');
+      if (el) el.textContent = m < 1 ? 'Just started' : `${m} min so far`;
+      const f = Math.min(1, sec / (est * 60));
+      if (fill) fill.style.width = Math.round(100 * f) + '%';
+      if (el) el.style.setProperty('--p', f.toFixed(3)); // for the ring: 0 to 1 toward the guess
+      if (!past && sec >= est * 60) { past = true; const n = $('#fnote'); if (n) n.textContent = `That was the ${est} min guess. No rush: carry on, or stop here.`; }
+    };
     tick(); clearInterval(focusTimer); focusTimer = setInterval(tick, 1000);
   }
   function openFocus(t) {
     const s = curStep(t); if (!s) return;
     quick = null;
-    startFocus({ type: 'todo', id: t.id, title: s.t, sub: realSteps(t).length > 1 ? t.title : '', min: s.min }, s.min);
+    startFocus({ type: 'todo', id: t.id, title: s.t, sub: realSteps(t).length > 1 ? t.title : '', min: s.min, pickup: s.pickup }, s.min);
+  }
+  // "Pause here": the minutes count, the piece moves a little, and one optional line says where to pick up.
+  function pauseSheet(p, m) {
+    const it = p && find(p.id), s = it?.kind === 'todo' ? curStep(it) : null;
+    if (!it || m < 1) { toast('Paused. It’s here when you’re ready.'); return; }
+    if (!s) { toast(`${m} min done. That counts.`); return; }
+    s.spent = (s.spent || 0) + m; it.skips = 0; save(); render();
+    sheet(`<h2>${m} min done. That counts.</h2>${it.steps.length > 1 ? `<p class="m small">${esc(it.title)} is at ${pct(it)}% now.</p>` : ''}
+      <label class="field">Where did you stop? (optional)<input id="pickup" maxlength="120" value="${esc(s.pickup || '')}" placeholder="Page 2, the address part"></label>
+      <button class="btn p" data-a="pausesave" data-id="${it.id}">Okay</button>`);
   }
   function closeFocus() { $('#focus').hidden = true; clearInterval(focusTimer); }
   // Mark a pick as done (or "made a start", which also counts as a win).
-  function completePick(p, started) {
+  function completePick(p, started, took) {
     const it = find(p.id); if (!it) return;
     const k = today(), before = snapshot();
-    if (p.type === 'todo' && !started) { finishStep(it); return; }
-    if (p.type === 'todo') it.skips = 0;
+    if (p.type === 'todo' && !started) { finishStep(it, took); return; }
+    if (p.type === 'todo') { it.skips = 0; const s = curStep(it); if (s && took >= 1) s.spent = (s.spent || 0) + took; }
     if (p.type === 'chore') { it.prev = it.last; it.last = k; }
     if (p.type === 'habit') { it.log = it.log || {}; it.log[k] = 1; }
     countToday().n++; save(); render();
@@ -656,25 +694,27 @@
       <button class="btn g" data-a="qend">A breather</button>`);
   }
 
-  function finishStep(t) {
+  function finishStep(t, took) {
     const before = snapshot();
     const s = curStep(t); if (!s) return;
     const from = pct(t);
-    s.done = true; s.doneOn = today(); t.skips = 0; t.snooze = null;
-    const ct = countToday(); ct.n++;
+    s.done = true; s.doneOn = today(); if (took >= 1) s.took = took; t.skips = 0; t.snooze = null;
+    countToday().n++;
     save(); render();
-    undoable(todoDone(t) ? `“${t.title}” is finished. That’s one less thing on your mind.` : 'Done. That counts.', before);
-    // Show the jump on the path, then the next piece. It's planned for tomorrow, so nothing more is asked of today.
-    const nx = curStep(t);
-    if (nx && !quick) {
-      const d = stepDay(t, nx), to = pct(t);
-      sheet(`<h2>You’re here now</h2><div class="bar"><span data-w="${to}"></span></div><p class="m small">${esc(t.title)} · ${from}% → ${to}%</p>
-        <p class="m">Next: ${esc(nx.wait ? `Check: ${nx.t}` : nx.t)}</p><p class="m small">${d ? cap1(niceDay(d)) : 'Soon'} · ${pieceMin(nx)} min</p>
-        ${nx.wait ? '' : `<button class="btn p" data-a="nextnow" data-id="${t.id}">Do it now</button>`}
-        <button class="btn ${nx.wait ? 'p' : 'g'}" data-a="close">${d === addDays(today(), 1) ? 'Tomorrow is fine' : 'Okay'}</button>`);
-      document.querySelectorAll('#sheet [data-w]').forEach(el => { el.style.width = Math.round(+el.dataset.w) + '%'; });
-    }
+    const undo = () => { const b = JSON.parse(before); state.items = b.items; state.today = b.today; save(); render(); };
+    if (quick) { toast('Done. That counts.', undo); return; } // "I have some time" shows its own next sheet
+    // One calm moment: the bar fills, then "Nice". The next piece sits quietly underneath, with no push.
+    $('#toast').hidden = true; lastUndo = undo;
+    const nx = curStep(t), to = pct(t), multi = t.steps.length > 1, r = track(t), d = nx && stepDay(t, nx);
+    sheet(`<h2>${nx || !multi ? 'Nice. That counts.' : 'Finish line ✓'}</h2>
+      ${multi ? `<div class="bar"><span data-w="${from}"></span></div><p class="m">${esc(t.title)}: ${from}% → ${to}%.${nx && r ? ` ${esc(r.txt)}.` : ''}</p>` : ''}
+      ${!nx && multi ? '<p class="m small">That’s one less thing on your mind.</p>' : ''}
+      <button class="btn p" data-a="close">Nice</button>
+      ${nx ? `<p class="m small next">Next: ${esc(nx.wait ? `Check: ${nx.t}` : nx.t)} · ${d ? niceDay(d) : 'soon'}${nx.wait ? '' : ` · <button class="link inline" data-a="nextnow" data-id="${t.id}">Keep going</button>`}</p>` : ''}
+      <button class="link quiet" data-a="undo">Undo</button>`);
+    document.querySelectorAll('#sheet [data-w]').forEach(el => { el.style.width = Math.round(+el.dataset.w) + '%'; setTimeout(() => { el.style.width = to + '%'; }, 60); });
   }
+
 
   function fixSheet(i) {
     const it = state.pending[i];
@@ -1040,6 +1080,7 @@ ${existing}`;
   // "Not now" three times: ask the AI (Haiku) to make the step smaller.
   const SMALL_SCHEMA = { type: 'object', additionalProperties: false, required: ['steps'], properties: { steps: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['t', 'min'], properties: { t: { type: 'string' }, min: { type: 'integer' } } } } } };
   const LOOK = 'Just open or look at it: ';
+  const TALKY = /\b(call|ring|phone|email|e-mail|message|text|write to|reply)\b/i; // steps where a little script helps
   async function makeSmaller(t) {
     const s = curStep(t); if (!s) return;
     let parts = null;
@@ -1239,7 +1280,7 @@ ${existing}`;
       if (had.trim()) toast('Cleared.', () => { state.draft = had; state.draftAt = Date.now(); save(); go('dump/type'); });
     },
     close: closeSheet,
-    undo: () => { const u = lastUndo; $('#toast').hidden = true; lastUndo = null; u && u(); },
+    undo: () => { const u = lastUndo; $('#toast').hidden = true; lastUndo = null; if (u) closeSheet(); u && u(); },
     sort: async () => { await stopListening(); const ta = $('#dumpText'); if (ta) state.draft = ta.value; save(); sortDump(); },
     redo: () => { state.pending = null; save(); go('dump'); },
     fix: el => fixSheet(+el.dataset.i),
@@ -1255,9 +1296,10 @@ ${existing}`;
       undoable(`Handled ✓ ${add.length} thing${add.length === 1 ? '' : 's'} saved.${next ? ` First up ${next.w.at}: ${next.w.step || next.i.title}.` : ' Nothing to hold in your head now.'}`, before);
     },
     start: el => openFocus(find(el.dataset.id)),
-    fdone: () => { closeFocus(); if (focusPick) completePick(focusPick, false); afterQuick(); },
-    fpart: () => { closeFocus(); if (focusPick) completePick(focusPick, true); afterQuick(); },
-    fclose: () => { closeFocus(); quick = null; },
+    fdone: () => { const m = focusMin(); closeFocus(); if (focusPick) completePick(focusPick, false, m); afterQuick(); },
+    fpart: () => { const m = focusMin(); closeFocus(); if (focusPick) completePick(focusPick, true, m); afterQuick(); },
+    fclose: () => { const m = focusMin(); closeFocus(); quick = null; pauseSheet(focusPick, m); },
+    pausesave: el => { const t = find(el.dataset.id), s = t && curStep(t), v = ($('#pickup')?.value || '').trim().slice(0, 120); if (s) { if (v) s.pickup = v; else delete s.pickup; save(); render(); } closeSheet(); if (v) toast('Saved. It’ll say “Pick up” next time.'); },
     quick: () => quickSheet(),
     qplace: el => {
       quickPlace = el.dataset.p; quickPlaceAt = Date.now();
@@ -1290,6 +1332,51 @@ ${existing}`;
     },
     qmore: () => { if (quick) quickShow(); },
     qend: () => { quick = null; closeSheet(); toast('Enjoy the breather.'); },
+    // "Not now" asks why, in one optional tap. Each answer gets its own kind of help.
+    whynot: el => {
+      const id = el.dataset.id;
+      sheet(`<h2>What’s in the way?</h2><p class="m small">Any answer is fine. So is skipping this.</p>
+        <div class="chips">${[['big', 'Too big'], ['boring', 'Boring'], ['dread', 'Dreading it'], ['time', 'Wrong time'], ['no', 'Not needed']].map(([r, l]) => `<button class="chip" data-a="why" data-r="${r}" data-id="${id}">${l}</button>`).join('')}</div>
+        <button class="link quiet" data-a="notnow" data-id="${id}">Skip, move it to tomorrow</button>`);
+    },
+    why: el => {
+      const t = find(el.dataset.id), s = t && curStep(t), id = el.dataset.id, r = el.dataset.r; if (!s) return;
+      const tmr = `<button class="link quiet" data-a="notnow" data-id="${id}">Tomorrow instead</button>`;
+      if (r === 'big') { closeSheet(); makeSmaller(t); return; }
+      if (r === 'boring') return sheet(`<h2>Let’s make it less dull</h2>
+        <button class="btn p" data-a="spark" data-k="clock" data-id="${id}">Beat the clock: 5 min</button>
+        <button class="btn" data-a="spark" data-k="music" data-id="${id}">Music on, then start</button>
+        <button class="btn" data-a="spark" data-k="place" data-id="${id}">Do it somewhere else</button>${tmr}`);
+      if (r === 'dread') return sheet(`<h2>That’s a heavy one. Let’s make it lighter.</h2>
+        <button class="btn p" data-a="spark" data-k="look" data-id="${id}">Just look at it (2 min)</button>
+        <button class="btn" data-a="prep" data-id="${id}">${TALKY.test(s.t) ? 'Write what you’ll say first' : 'Add a tiny get-ready step'}</button>${tmr}`);
+      if (r === 'time') return sheet(`<h2>When is better?</h2><div class="chips">
+        <button class="chip" data-a="laterh" data-h="1" data-id="${id}">In 1 hour</button>
+        <button class="chip" data-a="laterh" data-h="3" data-id="${id}">In 3 hours</button>
+        <button class="chip" data-a="notnow" data-id="${id}">Tomorrow</button></div>`);
+      sheet(`<h2>Then let it go</h2><p class="m small">Parked things stay safe in Plans.</p>
+        <button class="btn" data-a="park" data-id="${id}">Park it for now</button>
+        <button class="btn danger" data-a="del" data-id="${id}">Remove it</button>
+        <button class="link quiet" data-a="close">Keep it</button>`);
+    },
+    spark: el => {
+      const t = find(el.dataset.id), s = t && curStep(t), k = el.dataset.k; if (!s) return;
+      if (k === 'place') { closeSheet(); toast('Good idea. Take it with you: it’s right here when you get there.'); return; }
+      quick = null;
+      const sub = { clock: 'Beat the clock: how far can you get in 5 minutes?', music: 'Music on first. Then just begin.', look: 'Just look at it. Nothing else is needed.' }[k];
+      startFocus({ type: 'todo', id: t.id, title: k === 'look' ? `Just look at it: ${s.t}` : s.t, sub, min: s.min, pickup: s.pickup, partial: k === 'look' }, k === 'clock' ? 5 : k === 'look' ? 2 : s.min);
+    },
+    prep: el => {
+      const t = find(el.dataset.id), s = t && curStep(t); if (!s) return;
+      const before = snapshot();
+      t.steps.splice(t.steps.indexOf(s), 0, { t: TALKY.test(s.t) ? 'Write down what you’ll say, in 3 short lines' : `Get things ready for: ${s.t}`, min: 3, wait: 0, done: false, where: s.where || 'any' });
+      t.skips = 0; save(); closeSheet(); render(); undoable('Added a 3-minute first step. That’s all for now.', before);
+    },
+    laterh: el => {
+      const t = find(el.dataset.id); if (!t) return;
+      t.later = Date.now() + (+el.dataset.h) * 3600e3; save(); closeSheet(); render();
+      const d = new Date(t.later); toast(`Okay. It’s back around ${niceTime(`${pad(d.getHours())}:${pad(Math.floor(d.getMinutes() / 5) * 5)}`)}.`);
+    },
     notnow: el => {
       const t = find(el.dataset.id), before = snapshot();
       t.skips = (t.skips || 0) + 1; t.snooze = addDays(today(), 1); // "Not now" always works
