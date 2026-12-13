@@ -1,4 +1,4 @@
-// NeuroPlan v1.9: say what's on your mind, the app sorts it, you see one thing at a time.
+// NeuroPlan v1.9.1: say what's on your mind, the app sorts it, you see one thing at a time.
 // All data stays in this browser (localStorage). The AI is off unless you turn it on and add your own key.
 (() => {
   'use strict';
@@ -172,9 +172,12 @@
   const pct = (t, plus) => Math.min(100, Math.round(100 * t.steps.reduce((n, s) => n + (s.done || s === plus ? 1 : Math.min(0.8, (s.spent || 0) / (pieceMin(s) || 1))), 0) / (t.steps.length || 1)));
   let roadSig = '', roadMemo = null;
   function roadmap() {
-    const k0 = today(), sig = k0 + JSON.stringify(state.items);
+    const k0 = today(), more = countToday().more, sig = k0 + more + JSON.stringify(state.items);
     if (sig === roadSig) return roadMemo;
     const day = new Map(), finish = {}, used = {}; // day: "goalId:stepIndex" -> YYYY-MM-DD
+    // Pieces already done today keep their slot, so finishing one never pulls in a new one (the day has a clear end).
+    // "One more thing" opens one extra slot.
+    used[k0] = doneToday() - (more ? 1 : 0);
     const goals = state.items.filter(t => t.kind === 'todo' && !todoDone(t) && !t.time).sort(byPriority); // timed reminders keep their own time
     for (const t of goals) {
       let d = [k0, t.snooze, t.date].filter(Boolean).sort().pop(), last = null;
@@ -553,7 +556,7 @@
         <label class="btn">Load a backup file<input type="file" accept="application/json" data-change="import" hidden></label>
       </div>
       <div class="box"><h2>Start fresh</h2><button class="btn danger" data-a="reset">Erase everything on this phone</button></div>
-      <p class="m small">NeuroPlan v1.9</p>`;
+      <p class="m small">NeuroPlan v1.9.1</p>`;
   }
 
   // ---------- sheets, focus, toast ----------
