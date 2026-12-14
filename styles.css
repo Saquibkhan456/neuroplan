@@ -264,3 +264,9 @@ main:has(> .path) > .field { font-weight: 500; color: var(--m); font-size: .9rem
 .btn:focus-visible, .chip:focus-visible { outline-offset: 3px; }
 .nav button:focus-visible { outline-offset: -2px; border-radius: 14px; }
 [tabindex="-1"]:focus, [tabindex="-1"]:focus-visible { outline: none; }
+/* One-handed layout (v2.0): on tall phones the date stays up top as a calm header,
+   and the Now card with its buttons sits low, within thumb reach above the nav. */
+@media (min-height: 700px) and (max-width: 600px) {
+  main:has(> .date) > .card { margin-top: auto; }
+  main:has(> .date) > :last-child { margin-bottom: 8px; }
+}

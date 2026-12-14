@@ -121,7 +121,7 @@
         const steps = cleanSteps(x.steps);
         const date = dayOrNull(x.date); // optional reminder: the day (and time) to bring it up
         return { ...base, steps: steps.length ? steps : [{ t: `Start: ${title}`, min: 10, wait: 0, done: false, where: 'any' }], due: dayOrNull(x.due), skips: clampInt(x.skips, 0, 99, 0), snooze: dayOrNull(x.snooze), why: clipStr(x.why, 120),
-          date, time: date && isTime(x.time) ? x.time : null, ...(+x.later > Date.now() ? { later: +x.later } : {}), ...(typeof x.hard === 'boolean' ? { hard: x.hard } : {}) }; // later: "wrong time", back in a few hours; hard: the date can't move
+          date, time: date && isTime(x.time) ? x.time : null, ...(+x.later > Date.now() ? { later: +x.later } : {}), ...(typeof x.hard === 'boolean' ? { hard: x.hard } : {}), ...(typeof x.link === 'string' && /^https?:\/\/\S+$/.test(x.link) ? { link: x.link.slice(0, 500) } : {}) }; // later: "wrong time", back in a few hours; hard: the date can't move
       }
       case 'list': return { ...base, items: (Array.isArray(x.items) ? x.items : []).slice(0, 300).filter(o => o && typeof o === 'object').map(o => ({ t: cap1(clipStr(o.t, 80)), done: !!o.done })).filter(o => o.t) };
       case 'event': return { ...base, date: dayOrNull(x.date), time: isTime(x.time) ? x.time : null, dur: clampInt(x.dur, 5, 1440, 60) };
@@ -368,6 +368,7 @@
   }
   let renderedDay = '';
   function render() {
+    window.NPNative?.home?.(); // home-screen widgets follow what's on screen
     tickWaits();
     renderedDay = today();
     const empty = !state.items.length;
@@ -524,7 +525,8 @@
         ${softOpen.map(r => r.html).join('')}${softOpen.length && done.length ? `<p class="sub">Done today ✓</p>` : ''}${done.map(r => r.html).join('')}</details>` : ''}`;
     const reminded = NATIVE ? state.nudges : state.calDay === k;
     const actions = `<div class="duo"><button class="btn" data-a="quick">I have some time</button>${reminded ? '' : `<button class="btn" data-a="plan">Remind me today</button>`}</div>
-      ${reminded ? `<p class="m small remind">✓ ${NATIVE ? 'Nudges are on.' : 'Today’s reminders are in your calendar.'} <button class="link inline" data-a="plan">See them</button></p>` : ''}`;
+      ${reminded ? nudgeBlocked() ? `<p class="m small remind">Your phone is holding nudges back. <button class="link inline" data-a="nudgeset">Fix it (1 min)</button></p>`
+        : `<p class="m small remind">✓ ${NATIVE ? 'Nudges are on.' : 'Today’s reminders are in your calendar.'} <button class="link inline" data-a="plan">See them</button></p>` : ''}`;
     if (ct.rest) return `<p class="date">${WDL[d.getDay()]}</p>${top}${ev.length ? `<p class="sub">Still on today</p><div>${ev.map(e => `<div class="tick"><span class="ring ev">${esc(niceTime(e.time) || 'today')}</span><div><b>${esc(e.title)}</b><small>Appointment</small></div></div>`).join('')}</div>` : ''}`;
     const fresh = t || open.length ? `<button class="link quiet" data-a="rest">Rough day? Fresh start</button>` : '';
     return `<p class="date">${WDL[d.getDay()]}</p>${evening && pcsAll.length ? '' : dayline}${top}${evening ? '' : actions}${list}${evening ? '' : fresh}`;
@@ -563,6 +565,7 @@
           <small>${s.wait ? `about ${s.wait >= 14 ? Math.round(s.wait / 7) + ' weeks' : s.wait + ' days'}${s.until && !s.done ? ` · check ${niceDay(s.until)}` : ''}` : `${s.min} min`}${d && d !== today() ? ` · ${niceDay(d)}` : ''}</small></span></button>`; }).join('')}
         ${!todoDone(t) && (t.due || roadmap().finish[t.id]) ? `<div class="node finish"><span class="dot"></span><span><b>Finish line · ${niceDay(t.due || roadmap().finish[t.id])}</b></span></div>` : ''}
       </div>
+      ${t.link ? linkBtn(t.link) : ''}
       <button class="btn g" data-a="editsteps" data-id="${t.id}">Edit steps</button>
       <label class="field">Finish by<input type="date" value="${t.due || ''}" data-change="due" data-id="${t.id}"></label>
       ${t.date ? `<div class="two"><label class="field">Remind me on<input type="date" value="${t.date}" data-change="field" data-f="date" data-id="${t.id}"></label>
@@ -619,7 +622,7 @@
       <div class="box"><h2>Reminders</h2><p class="m small">${esc(dayLine())}</p>
         <button class="btn" data-a="day">Change my hours</button>
         ${NATIVE ? `<label class="toggle"><input type="checkbox" ${state.nudges ? 'checked' : ''} data-change="nudges"><span><b>Nudges</b><br><small>One morning buzz, plus times you set</small></span></label>
-          ${state.nudges ? `<button class="btn g" data-a="ntest">Send a test nudge (in 10 seconds)</button>` : ''}`
+          ${state.nudges ? `<button class="btn g" data-a="nudgeset">Check nudges can reach you</button>` : ''}`
         : `<button class="btn g" data-a="loop">Add the daily “set reminders” nudge again</button>`}
       </div>
       <div class="box"><h2>Backup</h2><p class="m small">Saves everything except your key to a file.</p>
@@ -628,7 +631,7 @@
         <label class="btn">Load a backup file<input type="file" accept="application/json" data-change="import" hidden></label>
       </div>
       <div class="box"><h2>Start fresh</h2><button class="btn danger" data-a="reset">Erase everything on this phone</button></div>
-      <p class="m small">NeuroPlan v1.10</p>`;
+      <p class="m small">NeuroPlan v1.11</p>`;
   }
 
   // ---------- sheets, focus, toast ----------
@@ -681,10 +684,11 @@
   const focusMin = () => Math.round((Date.now() - focusStart) / 60e3);
   function startFocus(p, minutes) {
     focusPick = p; focusStart = Date.now();
+    window.NPNative?.timer?.({ id: p.id, title: p.title, min: Math.max(1, minutes), startedAt: focusStart }); // the ongoing count-up notification
     const est = Math.max(1, minutes);
     $('#toast').hidden = true; closeSheet();
     const f = $('#focus');
-    f.innerHTML = `<p class="m">${esc(p.sub || '')}</p><div class="sp"></div><h1>${esc(p.title)}</h1>${p.pickup ? `<p class="m small pickup">Pick up: ${esc(p.pickup)}</p>` : ''}
+    f.innerHTML = `<p class="m">${esc(p.sub || '')}</p><div class="sp"></div><h1>${esc(p.title)}</h1>${p.pickup ? `<p class="m small pickup">Pick up: ${esc(p.pickup)}</p>` : ''}${p.link ? linkBtn(p.link) : ''}
       <div class="clock up" id="clock"></div><div class="bar soft"><span id="ffill"></span></div>
       <p class="m" id="fnote">${p.partial ? `Just the first ${minutes} minutes. Stopping after is fine.` : 'Two minutes is enough. Keep going only if you want to.'}</p><div class="sp"></div>
       ${p.look ? `<button class="btn p" data-a="fpart">I looked ✓</button><button class="btn" data-a="lookreal">I’m doing it now</button>` // a look counts as a start, never as finishing the step
@@ -706,7 +710,7 @@
   function openFocus(t) {
     const s = curStep(t); if (!s) return;
     quick = null;
-    startFocus({ type: 'todo', id: t.id, title: s.t, sub: realSteps(t).length > 1 ? t.title : '', min: s.min, pickup: s.pickup }, s.min);
+    startFocus({ type: 'todo', id: t.id, title: s.t, sub: realSteps(t).length > 1 ? t.title : '', min: s.min, pickup: s.pickup, link: t.link }, s.min);
   }
   // "Pause here": the minutes count, the piece moves a little, and one optional line says where to pick up.
   function pauseSheet(p, m) {
@@ -718,7 +722,7 @@
       <label class="field">Where did you stop? (optional)<input id="pickup" maxlength="120" value="${esc(s.pickup || '')}" placeholder="Page 2, the address part"></label>
       <button class="btn p" data-a="pausesave" data-id="${it.id}">Okay</button>`);
   }
-  function closeFocus() { const f = $('#focus'); clearInterval(focusTimer); if (f.hidden) return; f.hidden = true; modalClosed(); }
+  function closeFocus() { const f = $('#focus'); clearInterval(focusTimer); if (f.hidden) return; f.hidden = true; modalClosed(); window.NPNative?.timer?.(null); }
   // Mark a pick as done (or "made a start", which also counts as a win).
   function completePick(p, started, took) {
     const it = find(p.id); if (!it) return;
@@ -819,6 +823,66 @@
     document.querySelectorAll('#sheet [data-w]').forEach(el => { el.style.width = Math.round(+el.dataset.w) + '%'; setTimeout(() => { el.style.width = to + '%'; }, 60); });
   }
 
+
+  // ---------- can nudges reach you? (Android app) ----------
+  // Any Android: notifications, exact timing, battery. A brand's own app-killer is an optional extra.
+  let health = null; // { notifications, exact, battery, brand } from native.js
+  const nudgeBlocked = () => !!(NATIVE && state.nudges && health && (!health.notifications || !health.exact));
+  const BRANDS = { samsung: ['Samsung', 'In Battery, add NeuroPlan to “Never sleeping apps”.'], xiaomi: ['Xiaomi', 'Turn on Autostart for NeuroPlan.'],
+    redmi: ['Xiaomi', 'Turn on Autostart for NeuroPlan.'], poco: ['Xiaomi', 'Turn on Autostart for NeuroPlan.'],
+    huawei: ['Huawei', 'Switch NeuroPlan to “Manage manually” and allow all three.'], honor: ['Honor', 'Switch NeuroPlan to “Manage manually” and allow all three.'],
+    oppo: ['Oppo', 'Allow NeuroPlan to auto-launch.'], realme: ['Realme', 'Allow NeuroPlan to auto-launch.'], oneplus: ['OnePlus', 'Allow NeuroPlan to auto-launch.'],
+    vivo: ['Vivo', 'Allow NeuroPlan to run in the background.'] };
+  const brandOf = () => Object.keys(BRANDS).find(b => (health?.brand || '').includes(b));
+  const BRAND_OK = 'neuroplan.brandok';
+  async function checkHealth() {
+    const h = await window.NPNative?.health?.().catch(() => null); if (!h) return;
+    const was = JSON.stringify(health); health = h; if (JSON.stringify(h) === was) return;
+    if (!$('#sheet').hidden && $('#sheet .nudgeset')) nudgeSheet(); else if (view === 'today') render(); // only the page behind; an open sheet stays
+  }
+  function nudgeSheet(note = '') {
+    const h = health; if (!h) { checkHealth().then(() => health && nudgeSheet(note)); return; }
+    const b = brandOf(), bOk = localStorage.getItem(BRAND_OK) === '1';
+    const rows = [
+      [h.notifications && state.nudges, 'Allow notifications', 'So a nudge can show up at all.', 'notes'],
+      ...(h.exact ? [] : [[false, 'Allow nudges on time', 'Otherwise they can come late.', 'exact']]),
+      [h.battery, 'Let NeuroPlan run in the background', 'Some phones hold nudges back for hours to save battery. NeuroPlan uses almost none.', 'battery'],
+      ...(b ? [[bOk, `Extra for ${BRANDS[b][0]} phones`, BRANDS[b][1], 'brand']] : []),
+    ];
+    const left = rows.filter(r => !r[0]).length;
+    sheet(`<div class="nudgeset"><h2>${left ? 'Make sure nudges reach you' : 'All set ✓'}</h2>
+      <p class="m small">${note || (left ? `${left} quick switch${left === 1 ? '' : 'es'}. Each one opens the right place; come back here after.` : 'Your phone will let nudges through.')}</p>
+      ${rows.map(([ok, t, sub, w], i) => `<div class="tick ${ok ? 'done' : ''}"><span class="ring">${ok ? '✓' : i + 1}</span><div><b>${t}</b><small>${sub}</small></div>
+        ${ok ? '' : `<button class="btn sm" data-a="nfix" data-w="${w}">${w === 'brand' ? 'Open' : 'Allow'}</button>`}</div>
+        ${w === 'brand' && !ok ? `<button class="link inline" data-a="nbrandok">I’ve done that</button>` : ''}`).join('')}
+      ${state.nudges && h.notifications ? `<button class="btn g" data-a="ntest">Send a test nudge</button>` : ''}
+      <button class="btn ${left ? 'g' : 'p'}" data-a="close">${left ? 'Later' : 'Done'}</button></div>`);
+  }
+  // Turning nudges on: ask for notifications, then show the setup only if something still blocks them.
+  async function nudgesOn() {
+    if (!(await window.NPNative.turnOn())) { toast('Notifications are off for NeuroPlan. You can allow them in your phone’s settings.'); return false; }
+    state.nudges = true; state.calDay = today(); save(); closeSheet(); render();
+    await checkHealth();
+    if (health && (!health.battery || !health.exact || (brandOf() && localStorage.getItem(BRAND_OK) !== '1'))) nudgeSheet('Nudges are on. A quick check so your phone doesn’t hold them back.');
+    else toast('Nudges are on. One calm buzz each morning, plus times you set.');
+    return true;
+  }
+
+  // Shared from another app (Share → NeuroPlan). A link becomes a small "look at it" to-do; text is sorted like a capture.
+  function shared(text, subject) {
+    const url = (text.match(/https?:\/\/[^\s<>"']+/) || [])[0];
+    if (url) {
+      let name = (subject || text.replace(url, '')).replace(/\s+/g, ' ').trim();
+      if (!name) try { name = new URL(url).hostname.replace(/^www\./, ''); } catch { name = 'a link'; }
+      const it = newItem({ kind: 'todo', title: `Look at: ${name}`.slice(0, 120), steps: [{ t: 'Open the link and have a look', min: 5 }] });
+      it.link = url.slice(0, 500); commitQuick([it]); return;
+    }
+    const t = text.trim(); if (!t) return;
+    freshDraft();
+    if (!state.draft.trim() && shortThing(t)) { state.draft = t; save(); sortDump(); return; }
+    setDraft(joinText(state.draft, t)); go('dump/type'); toast('Got it. Tap Sort when you’re ready.');
+  }
+  const linkBtn = u => `<a class="btn g" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open the link</a>`;
 
   // Change what kind of thing something is, after saving it.
   const kindChips = it => `<p class="m small">Wrong kind? Change it to:</p><div class="chips">${['todo', 'habit', 'chore', 'event', 'park'].filter(k => k !== it.kind)
@@ -1228,7 +1292,7 @@ ${existing}`;
   function handledMsg(it) {
     const w = whenBack(it);
     if (it.kind === 'list') return `Added ${joinAnd(it.items.map(x => x.t.toLowerCase()))} to ${it.title}. It’s there when you’re out.`;
-    const buzz = NATIVE && state.nudges; // only promise a reminder when one will really fire
+    const buzz = NATIVE && state.nudges && !nudgeBlocked(); // only promise a reminder when one will really fire
     if (it.kind === 'todo' && it.time) return buzz ? `Handled ✓ I’ll remind you ${w.at}: ${it.title}.` : `Handled ✓ ${it.title}: on Today${it.date === today() ? '' : ` ${niceDay(it.date)}`} at ${niceTime(it.time)}.${NATIVE ? ' Turn on nudges if you want a buzz.' : ' Add it to your calendar if you want a buzz.'}`;
     if (it.kind === 'todo') {
       const first = curStep(it)?.t, f = roadmap().finish[it.id];
@@ -1325,10 +1389,7 @@ ${existing}`;
   }
   async function exportDay() {
     if (NATIVE) {
-      if (!(await window.NPNative.turnOn())) { toast('Notifications are off for NeuroPlan. You can allow them in your phone’s settings.'); return; }
-      state.nudges = true; state.calDay = today(); save(); closeSheet(); render();
-      toast('Nudges are on. One calm buzz each morning, plus times you set.');
-      return;
+      await nudgesOn(); return;
     }
     const k = today(), { plan } = planDay(k);
     const evs = plan.map(p => ({ uid: `${p.id}-${k}-${toHM(p.at).replace(':', '')}`, date: k, time: toHM(p.at), min: p.min, ...eventText(p), alarm: 0 }));
@@ -1627,7 +1688,17 @@ ${existing}`;
     ics: el => ics(find(el.dataset.id)),
     plan: () => planSheet(),
     remind: () => exportDay(),
-    ntest: () => window.NPNative.test().then(() => toast('A test nudge is coming in 10 seconds.')).catch(() => toast('Couldn’t send a test nudge.')),
+    ntest: () => window.NPNative.test().then(() => {
+      closeSheet(); toast('A test nudge is coming in 10 seconds.');
+      // Then ask, so a silent failure doesn't stay hidden.
+      setTimeout(() => { if (document.hidden || !$('#sheet').hidden || !$('#focus').hidden) return;
+        sheet(`<h2>Did your phone buzz?</h2><div class="duo"><button class="btn p" data-a="nyes">Yes ✓</button><button class="btn" data-a="nno">No</button></div>`); }, 16e3);
+    }).catch(() => toast('Couldn’t send a test nudge.')),
+    nyes: () => { closeSheet(); toast('Great. Nudges can reach you.'); },
+    nno: () => nudgeSheet('Let’s check the switches. If all are ticked, restarting the phone often fixes it.'),
+    nudgeset: () => nudgeSheet(),
+    nfix: el => { const w = el.dataset.w; if (w === 'notes' && !state.nudges) { nudgesOn(); return; } window.NPNative.fix(w); },
+    nbrandok: () => { localStorage.setItem(BRAND_OK, '1'); nudgeSheet(); },
     day: () => daySheet(false),
     wday: el => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-pressed', String(on)); },
     daysave: el => {
@@ -1681,8 +1752,8 @@ ${existing}`;
     'habit-time': el => { const h = find(el.dataset.id); if (!h) return; h.time = isTime(el.value) ? el.value : null; save(); render(); },
     'ai-on': el => { state.ai.enabled = el.checked; save(); render(); },
     nudges: async el => {
-      if (el.checked && !(await window.NPNative.turnOn())) { el.checked = false; toast('Notifications are off for NeuroPlan. You can allow them in your phone’s settings.'); return; }
-      state.nudges = el.checked; save(); render(); toast(el.checked ? 'Nudges are on.' : 'Nudges are off. Nothing will buzz.');
+      if (el.checked) { if (!(await nudgesOn())) el.checked = false; return; }
+      state.nudges = false; save(); render(); toast('Nudges are off. Nothing will buzz.');
     },
     'ai-key': el => { const v = el.value.trim(); if (v && !/^sk-ant-/.test(v)) { toast('That doesn’t look like a Claude key (they start with sk-ant-).'); return; } state.ai.key = v; save(); render(); toast('Key saved on this phone.'); },
     import: async el => {
@@ -1713,6 +1784,7 @@ ${existing}`;
   window.addEventListener('hashchange', route);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { stopListening(); return; }
+    if (NATIVE) checkHealth(); // back from the phone's settings: tick off what was fixed
     checkAway();
     if (view !== 'dump') render(); // new day when you come back
   });
@@ -1743,6 +1815,37 @@ ${existing}`;
       if (it.kind === 'habit' && !it.log?.[today()]) completePick({ type: 'habit', id }, false);
       if (it.kind === 'chore' && it.last !== today()) completePick({ type: 'chore', id }, false);
     },
+    // What the home-screen widgets show: the Now card, the day line and the first list.
+    homeData: () => {
+      const k = today(), ct = countToday(), pcs = piecesOn(k), dt = doneToday(), tot = dt + pcs.length, t = nowPick();
+      const mins = state.items.reduce((n, x) => n + (x.kind === 'todo' ? x.steps.filter(s => s.doneOn === k).reduce((a, s) => a + pieceMin(s), 0) : 0), 0) + pcs.reduce((a, p) => a + pieceMin(p.s), 0);
+      const evening = !ct.more && !(t && t.time) && ((dt > 0 && !pcs.length) || dayNowMin() >= dayEndMin() - 120);
+      const s = t && curStep(t);
+      const now = ct.rest || evening || !s || s.wait ? null : { id: t.id, title: s.t, min: pieceMin(s), sub: realSteps(t).length > 1 ? t.title : '', n: Math.min(tot, dt + 1), total: tot };
+      const l = state.items.find(x => x.kind === 'list' && x.items.some(o => !o.done));
+      const open = l ? l.items.map((o, i) => ({ i, t: o.t, done: o.done })).filter(o => !o.done) : [];
+      return { now, day: ct.rest || !tot ? '' : pcs.length ? `Today: ${tot} piece${tot === 1 ? '' : 's'} · about ${mins} min` : 'Today’s pieces are done ✓',
+        list: l ? { id: l.id, title: l.title, items: open.slice(0, 4).map(({ i, t }) => ({ i, t })), more: Math.max(0, open.length - 4) } : null };
+    },
+    // Grocery ticks made on the widget, without opening the app.
+    homeTicks: ticks => {
+      let n = 0;
+      for (const { id, i } of ticks || []) { const l = find(id), o = l?.kind === 'list' && l.items[+i]; if (o && !o.done) { o.done = true; n++; } }
+      if (n) { save(); render(); }
+    },
+    // Shared text, the quick tile and widgets (native.js passes them on).
+    incoming: o => {
+      if (!o || typeof o.action !== 'string') return;
+      if (!$('#focus').hidden) { if (o.action === 'done') closeFocus(); else { A.fclose(); closeSheet(); } } // pause etc.: a running timer keeps its minutes; done: no "Paused" note
+      closeSheet();
+      if (o.action === 'share' && typeof o.text === 'string') return shared(o.text, typeof o.subject === 'string' ? o.subject : '');
+      if (o.action === 'pause') { if (!$('#focus').hidden) A.fclose(); return; } // pause sheet: minutes counted, "where did you stop?"
+      if (o.action === 'open' && typeof o.id === 'string') { const it = find(o.id); if (it) go(it.kind === 'list' ? 'l/' + it.id : it.kind === 'todo' ? 'p/' + it.id : 'today'); return; }
+      if (o.action === 'chip') { stopListening(); if (o.i === 'buy' && !/^buy\b/i.test(state.draft.trim())) setDraft((state.draft.trim() ? state.draft.trim() + ' ' : '') + 'Buy '); go('dump/type'); return; }
+      if (o.action === 'capture' || o.action === 'talk') { if (view === 'dump') { if (!listening) startListening(); } else A.talk(); return; }
+      if (o.action === 'type') { stopListening(); go('dump/type'); return; }
+      if ((o.action === 'start' || o.action === 'done') && typeof o.id === 'string') { if (location.hash !== '#today') go('today'); setTimeout(() => window.NP[o.action + 'ById'](o.id), 50); }
+    },
     // Back button: close whatever is on top. Returns true if something was closed.
     back: () => {
       if (!$('#focus').hidden) { closeFocus(); quick = null; return true; }
@@ -1750,7 +1853,7 @@ ${existing}`;
       return false;
     },
   };
-  if (NATIVE) window.NPNative.reschedule();
+  if (NATIVE) { window.NPNative.reschedule(); checkHealth(); window.NPNative.incoming?.(); }
   if (!NATIVE && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   checkAway();
   route();

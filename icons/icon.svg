@@ -1,10 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#2f7d74"/>
-  <g fill="none" stroke="#f6f4ef" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M150 360 L230 280 L290 320 L372 180"/>
-  </g>
-  <circle cx="150" cy="360" r="30" fill="#f6f4ef"/>
-  <circle cx="230" cy="280" r="30" fill="#f6f4ef"/>
-  <circle cx="290" cy="320" r="30" fill="#f6f4ef"/>
-  <circle cx="372" cy="180" r="42" fill="#f2c46d"/>
+  <rect width="512" height="512" rx="112" fill="#3f7d6f"/>
+  <circle cx="256" cy="256" r="130" fill="none" stroke="#2f6458" stroke-width="40"/>
+  <path d="M256 126 A130 130 0 1 1 143 321" fill="none" stroke="#e4efe9" stroke-width="40" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="44" fill="#f2c46d"/>
 </svg>
