@@ -1,8 +1,9 @@
 // The Today screen.
+import { hintFor } from '../../strategy/help.js';
+import { helpAttrs } from '../help-button.js';
 import { easyStep } from '../../action/recovery.js';
 import { WDL, addDays, daysBetween, niceDay, niceTime, today } from '../../core/dates.js';
 import { cap1, esc, joinAnd } from '../../core/text.js';
-import { HINTS } from '../../domain/kinds.js';
 import { choreDue, curStep, habitDue, habitMissedYesterday, isHard, pct, pieceMin, realSteps, todoDone } from '../../domain/rules.js';
 import { estTxt, estimate } from '../../learning/estimates.js';
 import { dayEndMin, dayNowMin } from '../../planning/day.js';
@@ -16,8 +17,8 @@ import { state } from '../../storage/store.js';
 export const trackHtml = t => { const r = track(t); return r ? `<p class="m small track">${esc(r.txt)}${r.fix ? ` <button class="link inline" data-a="setdue" data-id="${t.id}" data-d="${r.fix}">${r.fixTxt || 'Use this date'}</button>` : ''}</p>` : ''; };
 
 export function hintHtml(t, s) {
-  const h = s.block && daysBetween(s.block.on, today()) <= 14 && HINTS[s.block.r];
-  return h ? `<p class="m small hint">${h[0]} <button class="link inline" data-a="spark" data-k="${h[1]}" data-id="${t.id}">${h[2]}</button></p>` : '';
+  const h = s.block && daysBetween(s.block.on, today()) <= 14 && hintFor(s.block.r, s, state.events);
+  return h ? `<p class="m small hint">${h.text} <button class="link inline" ${helpAttrs(h, t.id)}>${h.label}</button></p>` : '';
 }
 
 // Sunday (or Monday, if Sunday was missed): "Look what you did". In the app only, never a ping. Hidden on an empty week: no guilt.

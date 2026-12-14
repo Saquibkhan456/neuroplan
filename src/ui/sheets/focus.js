@@ -13,7 +13,7 @@ import { render } from '../router.js';
 import { closeSheet, sheet } from '../sheet.js';
 import { linkBtn } from './edit.js';
 import { toast } from '../toast.js';
-import { TALKY } from '../../understanding/ai-smaller.js';
+import { TALKY } from '../../domain/kinds.js';
 
 // ---------- focus timer (used by "Start" and by "I have some time") ----------
 // A pick is one thing to do: { type: 'todo' | 'chore' | 'habit', id, title, sub, min, partial }

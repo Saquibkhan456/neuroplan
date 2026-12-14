@@ -19,4 +19,7 @@ export const PLACE_OK = { work: ['phone', 'computer', 'any'], home: ['home', 'ph
 // "Not now" answers, and the one-line help offered next time for the ones where the step itself doesn't change.
 export const BLOCKS = [['big', 'Too big'], ['how', 'Not sure how'], ['energy', 'No energy'], ['dread', 'Dreading it'], ['boring', 'Boring'], ['time', 'Wrong time'], ['no', 'Not needed']];
 
-export const HINTS = { dread: ['Last time it felt heavy.', 'look', 'Just look at it (2 min)'], boring: ['Last time it felt dull.', 'clock', 'Beat the clock: 5 min'] };
+// Kinds of help that are remembered, to learn which ones work.
+export const WAY_IDS = ['findout', 'smaller', 'tiny', 'clock', 'music', 'place', 'look', 'prep'];
+
+export const TALKY = /\b(call|ring|phone|email|e-mail|message|text|write to|reply)\b/i; // steps where a little script helps

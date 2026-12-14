@@ -1,5 +1,5 @@
 // "Not now", rest days and low days.
-import { record } from '../../learning/history.js';
+import { record, tried } from '../../learning/history.js';
 import { quickDefaults, quickPlace, setQuick, setQuickEnergy, setQuickPlaceAt } from '../../action/time-suggestions.js';
 import { makeSmaller } from '../../app/smaller.js';
 import { addDays, niceTime, nowMin, pad, toMin, today } from '../../core/dates.js';
@@ -15,7 +15,9 @@ import { closeSheet, sheet } from '../sheet.js';
 import { startFocus } from '../sheets/focus.js';
 import { quickShow } from '../sheets/quick.js';
 import { toast, undoable } from '../toast.js';
-import { TALKY } from '../../understanding/ai-smaller.js';
+import { helpFor } from '../../strategy/help.js';
+import { addFindOut, addPrep } from '../../strategy/steps.js';
+import { helpAttrs } from '../help-button.js';
 
 export const postponeActions = {
     rest: () => {
@@ -40,20 +42,10 @@ export const postponeActions = {
       const t = find(el.dataset.id), s = t && curStep(t), id = el.dataset.id, r = el.dataset.r; if (!s) return;
       const tmr = `<button class="link quiet" data-a="notnow" data-id="${id}">Tomorrow instead</button>`;
       s.block = { r, on: today() }; record('reason', t, s, { reason: r }); save(); render();
-      if (r === 'how') return sheet(`<h2>Let’s find out first</h2><p class="m small">Not knowing how is a step of its own.</p>
-        <button class="btn p" data-a="findout" data-id="${id}">Add a 5-minute “find out how” step</button>
-        <button class="btn" data-a="smaller" data-id="${id}">Break it into smaller steps</button>${tmr}`);
-      if (r === 'energy') return sheet(`<h2>Low energy is fine</h2>
-        <button class="btn p" data-a="tiny" data-id="${id}">Something tiny instead</button>
-        <button class="btn" data-a="laterh" data-h="3" data-id="${id}">This one in 3 hours</button>${tmr}`);
       if (r === 'big') { closeSheet(); makeSmaller(t); return; }
-      if (r === 'boring') return sheet(`<h2>Let’s make it less dull</h2>
-        <button class="btn p" data-a="spark" data-k="clock" data-id="${id}">Beat the clock: 5 min</button>
-        <button class="btn" data-a="spark" data-k="music" data-id="${id}">Music on, then start</button>
-        <button class="btn" data-a="spark" data-k="place" data-id="${id}">Do it somewhere else</button>${tmr}`);
-      if (r === 'dread') return sheet(`<h2>That’s a heavy one. Let’s make it lighter.</h2>
-        <button class="btn p" data-a="spark" data-k="look" data-id="${id}">Just look at it (2 min)</button>
-        <button class="btn" data-a="prep" data-id="${id}">${TALKY.test(s.t) ? 'Write what you’ll say first' : 'Add a tiny get-ready step'}</button>${tmr}`);
+      const help = helpFor(r, s, state.events);
+      if (help) return sheet(`<h2>${help.title}</h2>${help.note ? `<p class="m small">${help.note}</p>` : ''}
+        ${help.options.map((o, i) => `<button class="btn${i ? '' : ' p'}" ${helpAttrs(o, id)}>${o.label}${o.helped ? ' · helped before' : ''}</button>`).join('')}${tmr}`);
       if (r === 'time') return sheet(`<h2>When is better?</h2><div class="chips">
         <button class="chip" data-a="laterh" data-h="1" data-id="${id}">In 1 hour</button>
         <button class="chip" data-a="laterh" data-h="3" data-id="${id}">In 3 hours</button>
@@ -65,6 +57,7 @@ export const postponeActions = {
     },
     spark: el => {
       const t = find(el.dataset.id), s = t && curStep(t), k = el.dataset.k; if (!s) return;
+      tried(el, t, s); save();
       if (k === 'place') { closeSheet(); toast('Good idea. Take it with you: it’s right here when you get there.'); return; }
       setQuick(null);
       const sub = { clock: 'Beat the clock: how far can you get in 5 minutes?', music: 'Music on first. Then just begin.', look: 'Just look at it. Nothing else is needed.' }[k];
@@ -73,19 +66,19 @@ export const postponeActions = {
     prep: el => {
       const t = find(el.dataset.id), s = t && curStep(t); if (!s) return;
       const before = snapshot();
-      t.steps.splice(t.steps.indexOf(s), 0, { t: TALKY.test(s.t) ? 'Write down what you’ll say, in 3 short lines' : `Get things ready for: ${s.t}`, min: 3, wait: 0, done: false, where: s.where || 'any' });
-      t.skips = 0; save(); closeSheet(); render(); undoable('Added a 3-minute first step. That’s all for now.', before);
+      tried(el, t, s); addPrep(t, s);
+      save(); closeSheet(); render(); undoable('Added a 3-minute first step. That’s all for now.', before);
     },
     findout: el => {
       const t = find(el.dataset.id), s = t && curStep(t); if (!s) return;
       const before = snapshot();
-      t.steps.splice(t.steps.indexOf(s), 0, { t: `Find out how to: ${s.t}`.slice(0, 160), min: 5, wait: 0, done: false, where: 'any' });
-      t.skips = 0; save(); closeSheet(); render(); undoable('Added. Just find out, nothing else.', before);
+      tried(el, t, s); addFindOut(t, s);
+      save(); closeSheet(); render(); undoable('Added. Just find out, nothing else.', before);
     },
     // Too tired for this one: set it aside for a few hours and offer the smallest other thing.
     tiny: el => {
       const t = find(el.dataset.id); if (!t) return;
-      t.later = Date.now() + 3 * 3600e3; record('notnow', t, curStep(t)); save(); render();
+      tried(el, t, curStep(t)); t.later = Date.now() + 3 * 3600e3; record('notnow', t, curStep(t)); save(); render();
       quickDefaults(); setQuickEnergy('low'); setQuickPlaceAt(Date.now());
       setQuick({ min: 5, place: quickPlace, energy: 'low', until: Date.now() + 5 * 60e3, seen: ['todo' + t.id], swaps: 0 });
       quickShow();
@@ -110,7 +103,7 @@ export const postponeActions = {
       }
       save(); render(); undoable('Moved to tomorrow. That’s okay.', before);
     },
-    smaller: el => { closeSheet(); makeSmaller(find(el.dataset.id)); },
+    smaller: el => { const t = find(el.dataset.id); tried(el, t, t && curStep(t)); save(); closeSheet(); makeSmaller(t); },
     lowday: () => { const ct = countToday(); ct.low = !ct.low; save(); closeSheet(); render(); toast(ct.low ? 'Low day. One small thing is enough.' : 'Back to a normal day.'); },
     // Today's "⋯": the extras, out of the way.
     todaymenu: () => {

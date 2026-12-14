@@ -25,12 +25,13 @@ const ALLOWED = {
   learning: [...ENGINE],
   planning: [...ENGINE, 'learning'],
   understanding: [...ENGINE, 'planning'],
+  strategy: [...ENGINE, 'learning'],
   action: [...ENGINE, 'learning', 'planning'],
-  ui: [...ENGINE, 'learning', 'planning', 'understanding', 'action', 'platform', 'app'],
-  app: [...ENGINE, 'learning', 'planning', 'understanding', 'action', 'platform', 'ui'],
+  ui: [...ENGINE, 'learning', 'planning', 'understanding', 'strategy', 'action', 'platform', 'app'],
+  app: [...ENGINE, 'learning', 'planning', 'understanding', 'strategy', 'action', 'platform', 'ui'],
   main: ['storage', 'platform', 'ui', 'app', 'action'],
 };
-const SCREENLESS = ['core', 'domain', 'storage', 'learning', 'planning', 'understanding', 'action'];
+const SCREENLESS = ['core', 'domain', 'storage', 'learning', 'planning', 'understanding', 'strategy', 'action'];
 
 test('each layer only imports from the layers it is allowed to', () => {
   const bad = [];

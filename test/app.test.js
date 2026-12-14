@@ -322,3 +322,42 @@ test('daily backups leave the history out, and going back a day trims it', () =>
   a.tap('restore', { i: '0' });
   assert.deepStrictEqual(a.state().events.map(e => e.at), [at(1)]);
 });
+
+// ---------- strategy: help that has worked moves to the front ----------
+const HOUR = 3600e3;
+const worked = (way, n, hoursLater = 1) => Array.from({ length: n }, (_, i) => [
+  { type: 'tried', way, taskId: `old${i}${way}`, at: NOW - 100 * HOUR },
+  { type: 'done', taskId: `old${i}${way}`, at: NOW - (100 - hoursLater) * HOUR },
+]).flat();
+const offered = (events, reason = 'dread') => {
+  const app = boot({ saved: { items: [todo()], events } });
+  why(app, reason);
+  return [...app.sheet().matchAll(/data-way="(\w+)"/g)].map(m => m[1]);
+};
+
+test('with no history the help comes in its usual order', () => {
+  assert.deepStrictEqual(offered([]), ['look', 'prep']);
+  assert.deepStrictEqual(offered([], 'boring'), ['clock', 'music', 'place']);
+});
+
+test('help that worked twice comes first and says so', () => {
+  assert.deepStrictEqual(offered(worked('prep', 2)), ['prep', 'look']);
+  const app = boot({ saved: { items: [todo()], events: worked('prep', 2) } });
+  why(app, 'dread');
+  assert.match(app.sheet(), /get-ready step · helped before/);
+  assert.match(boot({ saved: app.state() }).html(), /Last time it felt heavy\.[^]*data-a="prep"[^]*get-ready step/);
+});
+
+test('once, or too long afterwards, is not enough to change the order', () => {
+  assert.deepStrictEqual(offered(worked('prep', 1)), ['look', 'prep']);
+  assert.deepStrictEqual(offered(worked('prep', 3, 72)), ['look', 'prep']);
+});
+
+test('tapping a kind of help is remembered, and Undo forgets it', () => {
+  const app = boot({ saved: { items: [todo()] } });
+  why(app, 'how');
+  app.tap('findout', { id: 'a1', way: 'findout' });
+  assert.deepStrictEqual(app.state().events.map(e => [e.type, e.way || e.reason]), [['reason', 'how'], ['tried', 'findout']]);
+  app.tap('undo');
+  assert.deepStrictEqual(app.state().events.map(e => e.type), ['reason']);
+});

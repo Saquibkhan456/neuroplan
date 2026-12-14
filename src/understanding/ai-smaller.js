@@ -5,4 +5,3 @@ export const SMALL_SCHEMA = { type: 'object', additionalProperties: false, requi
 
 export const LOOK = 'Just open or look at it: ';
 
-export const TALKY = /\b(call|ring|phone|email|e-mail|message|text|write to|reply)\b/i; // steps where a little script helps
