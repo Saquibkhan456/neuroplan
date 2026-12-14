@@ -1,8 +1,10 @@
 // Offline support. Only ever talks to this app's own files; nothing else.
-const CACHE = 'neuroplan-v1.16';
+const CACHE = 'neuroplan-v1.17';
 const FILES = ['./', './index.html', './styles.css', './manifest.webmanifest',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './src/action/complete.js',
+  './src/domain/history.js',
+  './src/learning/history.js',
   './src/action/recovery.js',
   './src/action/time-suggestions.js',
   './src/app/android-hooks.js',

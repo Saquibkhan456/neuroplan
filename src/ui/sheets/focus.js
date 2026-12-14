@@ -1,4 +1,5 @@
 // The focus timer.
+import { record } from '../../learning/history.js';
 import { setQuick } from '../../action/time-suggestions.js';
 import { esc } from '../../core/text.js';
 import { curStep, pct, realSteps } from '../../domain/rules.js';
@@ -62,7 +63,7 @@ export function pauseSheet(p, m) {
   const it = p && find(p.id), s = it?.kind === 'todo' ? curStep(it) : null;
   if (!it || m < 1) { toast('Paused. It’s here when you’re ready.'); return; }
   if (!s) { toast(`${m} min done. That counts.`); return; }
-  s.spent = (s.spent || 0) + m; it.skips = 0; save(); render();
+  s.spent = (s.spent || 0) + m; it.skips = 0; record('started', it, s, { minutes: m }); save(); render();
   sheet(`<h2>${m} min done. That counts.</h2>${it.steps.length > 1 ? `<p class="m small">${esc(it.title)} is at ${pct(it)}% now.</p>` : ''}
     <label class="field">Where did you stop? (optional)<input id="pickup" maxlength="120" value="${esc(s.pickup || '')}" placeholder="Page 2, the address part"></label>
     <button class="btn p" data-a="pausesave" data-id="${it.id}">Okay</button>`);

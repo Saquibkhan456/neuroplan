@@ -1,10 +1,11 @@
 // The shape of saved data. Everything read from storage, a backup or the AI passes through here.
+import { cleanEvents, giveStepIds, isId } from './history.js';
 import { isDay, isTime, today } from '../core/dates.js';
 import { cap1, clampInt, clipStr, dayOrNull, uid } from '../core/text.js';
 import { BLOCKS, ORDER, WHERE } from './kinds.js';
 
 export const defaults = () => ({
-  v: 2, items: [], notes: [], pendingSaid: '', draft: '', draftAt: 0, pending: null, pendingNote: '',
+  v: 2, items: [], events: [], notes: [], pendingSaid: '', draft: '', draftAt: 0, pending: null, pendingNote: '',
   today: { day: '', n: 0, more: false, rest: false }, // low = "low day": one small thing. rest = "Fresh start": today is done, no more nudges
   ai: { enabled: false, key: '', inTok: 0, outTok: 0 },
   // When the person is around. Only used to give steps a time for calendar reminders.
@@ -16,6 +17,7 @@ export function cleanSteps(arr) {
   return (Array.isArray(arr) ? arr : []).slice(0, 30).filter(s => s && typeof s === 'object').map(s => {
     const wait = clampInt(s.wait, 0, 365, 0);
     const out = { t: clipStr(s.t) || (wait ? 'Wait' : ''), min: wait ? 0 : clampInt(s.min, 1, 120, 10), wait, done: !!s.done, where: WHERE.includes(s.where) ? s.where : 'any' };
+    if (isId(s.id)) out.id = s.id;
     if (isDay(s.until)) out.until = s.until;
     if (isDay(s.doneOn)) out.doneOn = s.doneOn;
     if (+s.took > 0) out.took = clampInt(s.took, 1, 600, 1); // real minutes it took (to learn durations)
@@ -71,9 +73,11 @@ export function sanitizeState(s) {
   const ai = s.ai && typeof s.ai === 'object' ? s.ai : {}, t = s.today && typeof s.today === 'object' ? s.today : {};
   const num = n => Number.isFinite(+n) && +n > 0 ? +n : 0;
   const items = list(s.items);
+  giveStepIds(items);
   return {
     ...d,
     items,
+    events: cleanEvents(s.events),
     notes: usedNotes((Array.isArray(s.notes) ? s.notes : []).filter(n => n && typeof n.id === 'string' && /^[\w-]{1,40}$/.test(n.id))
       .map(n => ({ id: n.id, day: isDay(n.day) ? n.day : today(), text: clipStr(n.text, NOTE_LEN) })).filter(n => n.text), items),
     pendingSaid: clipStr(s.pendingSaid, NOTE_LEN),

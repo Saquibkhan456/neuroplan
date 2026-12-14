@@ -1,4 +1,5 @@
 // "Not now", rest days and low days.
+import { record } from '../../learning/history.js';
 import { quickDefaults, quickPlace, setQuick, setQuickEnergy, setQuickPlaceAt } from '../../action/time-suggestions.js';
 import { makeSmaller } from '../../app/smaller.js';
 import { addDays, niceTime, nowMin, pad, toMin, today } from '../../core/dates.js';
@@ -38,7 +39,7 @@ export const postponeActions = {
     why: el => {
       const t = find(el.dataset.id), s = t && curStep(t), id = el.dataset.id, r = el.dataset.r; if (!s) return;
       const tmr = `<button class="link quiet" data-a="notnow" data-id="${id}">Tomorrow instead</button>`;
-      s.block = { r, on: today() }; save(); render();
+      s.block = { r, on: today() }; record('reason', t, s, { reason: r }); save(); render();
       if (r === 'how') return sheet(`<h2>Let’s find out first</h2><p class="m small">Not knowing how is a step of its own.</p>
         <button class="btn p" data-a="findout" data-id="${id}">Add a 5-minute “find out how” step</button>
         <button class="btn" data-a="smaller" data-id="${id}">Break it into smaller steps</button>${tmr}`);
@@ -84,19 +85,20 @@ export const postponeActions = {
     // Too tired for this one: set it aside for a few hours and offer the smallest other thing.
     tiny: el => {
       const t = find(el.dataset.id); if (!t) return;
-      t.later = Date.now() + 3 * 3600e3; save(); render();
+      t.later = Date.now() + 3 * 3600e3; record('notnow', t, curStep(t)); save(); render();
       quickDefaults(); setQuickEnergy('low'); setQuickPlaceAt(Date.now());
       setQuick({ min: 5, place: quickPlace, energy: 'low', until: Date.now() + 5 * 60e3, seen: ['todo' + t.id], swaps: 0 });
       quickShow();
     },
     laterh: el => {
       const t = find(el.dataset.id); if (!t) return;
-      t.later = Date.now() + (+el.dataset.h) * 3600e3; save(); closeSheet(); render();
+      t.later = Date.now() + (+el.dataset.h) * 3600e3; record('notnow', t, curStep(t)); save(); closeSheet(); render();
       const d = new Date(t.later); toast(`Okay. It’s back around ${niceTime(`${pad(d.getHours())}:${pad(Math.floor(d.getMinutes() / 5) * 5)}`)}.`);
     },
     notnow: el => {
       const t = find(el.dataset.id), before = snapshot();
       t.skips = (t.skips || 0) + 1; t.snooze = addDays(today(), 1); // "Not now" always works
+      record('notnow', t, curStep(t));
       if (t.skips >= 3) {
         t.skips = 0; save(); render();
         sheet(`<h2>Moved to tomorrow.</h2><p class="m">This one keeps getting moved. That’s normal: the step is usually too big or too vague.</p>

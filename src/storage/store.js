@@ -1,4 +1,5 @@
 // The one copy of the data: load, save, daily backups, rescue of unreadable data.
+import { giveStepIds } from '../domain/history.js';
 import { today } from '../core/dates.js';
 import { defaults, sanitizeState } from '../domain/schema.js';
 
@@ -26,19 +27,19 @@ export let state = (() => {
 export function autoBackup() {
   const k = today(), list = readBackups();
   if (list[0]?.day === k || !state.items.length) return; // nothing to keep, or already kept today
-  const snap = { ...state, ai: { ...state.ai, key: '' }, draft: '', pending: null };
+  const snap = { ...state, events: undefined, ai: { ...state.ai, key: '' }, draft: '', pending: null };
   list.unshift({ day: k, n: state.items.length, state: snap });
   for (let keep = 7; keep > 0; keep--) { try { localStorage.setItem(BACKUPS, JSON.stringify(list.slice(0, keep))); return; } catch {} } // phone storage full: keep fewer
 }
 
-export const save = () => { autoBackup(); localStorage.setItem(KEY, JSON.stringify(state)); window.NPNative?.changed(); }; // the Android app re-plans its nudges
+export const save = () => { giveStepIds(state.items); autoBackup(); localStorage.setItem(KEY, JSON.stringify(state)); window.NPNative?.changed(); }; // the Android app re-plans its nudges
 
 // Safety: wipe the API key left behind by the old version (v0.5), so the key lives in one place only.
 try { const old = JSON.parse(localStorage.getItem('neuroplan.v1')); if (old?.ai?.key) { old.ai.key = ''; old.ai.enabled = false; localStorage.setItem('neuroplan.v1', JSON.stringify(old)); } } catch {}
 
 state = sanitizeState(state); save();
 
-export const snapshot = () => JSON.stringify({ items: state.items, today: state.today });
+export const snapshot = () => JSON.stringify({ items: state.items, today: state.today, events: state.events });
 
 export { BACKUPS, RESCUE };
 export const setState = v => { state = v; };

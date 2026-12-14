@@ -17,7 +17,8 @@ export const dataActions = {
     restore: el => {
       const b = readBackups()[+el.dataset.i]; if (!b) return;
       const prev = JSON.stringify(state), key = state.ai.key, clean = sanitizeState(b.state);
-      setState({ ...clean, ai: { ...clean.ai, key } }); save(); closeSheet(); go('today'); render();
+      const events = state.events.filter(e => e.at < new Date(`${b.day}T00:00`).getTime()); // history goes back too
+      setState({ ...clean, events, ai: { ...clean.ai, key } }); save(); closeSheet(); go('today'); render();
       toast(`Back to how things were at the start of ${niceDay(b.day)}.`, () => { setState(JSON.parse(prev)); save(); render(); });
     },
     reset: () => { if (confirm('Erase everything on this phone? The automatic backups from the last 7 days stay, in Settings → Backup.')) { localStorage.removeItem(KEY); setState(defaults()); go('today'); render(); } },

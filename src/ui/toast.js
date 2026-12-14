@@ -26,5 +26,5 @@ export function undoBar(undo) {
 
 export const hideUndoBar = () => { const u = $('#undobar'); if (u) u.hidden = true; clearTimeout(undoTimer); };
 
-export const undoable = (msg, before, extra) => toast(msg, () => { const b = JSON.parse(before); state.items = b.items; state.today = b.today; save(); render(); }, extra);
+export const undoable = (msg, before, extra) => toast(msg, () => { const b = JSON.parse(before); state.items = b.items; state.today = b.today; state.events = b.events; save(); render(); }, extra);
 export const setLastUndo = v => { lastUndo = v; };

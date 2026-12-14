@@ -76,6 +76,13 @@ flowchart LR
 3. `storage/items` saves them.
 4. `planning` decides the day; `app/capture` shows the receipt through `ui/toast`.
 
+## History
+
+`state.events` records what actually happened: `done`, `started`, `notnow`, `reason`, with the task
+and step ids, minutes and the planned time. No words are stored. It is capped at 1000, left out of
+the daily backups, included in the backup file, and nothing is sent anywhere. Every step has an `id`.
+Write it only through `learning/history.js`.
+
 ## Adding something
 
 - A new rule about a task: `domain/rules.js`.

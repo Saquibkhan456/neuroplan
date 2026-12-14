@@ -1,4 +1,5 @@
 // Changing things that are saved.
+import { record, unrecord } from '../../learning/history.js';
 import { finishStep } from '../../app/complete.js';
 import { addDays, today } from '../../core/dates.js';
 import { clampInt } from '../../core/text.js';
@@ -38,7 +39,7 @@ export const itemsActions = {
       if (!out.some(s => !s.done) && !todoDone(t)) { toast('Keep at least one step, or remove the plan.'); return; }
       t.steps = out; save(); closeSheet(); render(); undoable('Saved.', before);
     },
-    later: el => { const t = find(el.dataset.id); t.snooze = addDays(today(), 7); t.skips = 0; save(); closeSheet(); render(); toast('Moved to next week.'); },
+    later: el => { const t = find(el.dataset.id); t.snooze = addDays(today(), 7); t.skips = 0; record('notnow', t, curStep(t)); save(); closeSheet(); render(); toast('Moved to next week.'); },
     park: el => { const t = find(el.dataset.id); const before = snapshot(); state.items[state.items.indexOf(t)] = parkItem(t, 'Parked from your plans'); save(); closeSheet(); render(); undoable('Parked. It’s safe in Plans.', before); },
     unpark: el => {
       const t = find(el.dataset.id);
@@ -48,9 +49,9 @@ export const itemsActions = {
     waitdone: el => { const t = find(el.dataset.id), s = curStep(t); s.done = true; s.doneOn = today(); save(); render(); toast('Good. On to the next step.'); },
     waitmore: el => { const t = find(el.dataset.id); curStep(t).until = addDays(today(), 3); save(); render(); toast('I’ll ask again in 3 days.'); },
     more: () => { countToday().more = true; save(); render(); },
-    habit: el => { const h = find(el.dataset.id), k = today(); h.log = h.log || {}; if (h.log[k]) delete h.log[k]; else h.log[k] = 1; save(); closeSheet(); render(); if (h.log[k]) toast('Done. That counts.'); },
-    chore: el => { const c = find(el.dataset.id), k = today(); if (c.last === k) c.last = c.prev || null; else { c.prev = c.last; c.last = k; } save(); closeSheet(); render(); if (c.last === k) toast('Done. That counts.'); },
-    step: el => { const t = find(el.dataset.id), s = t.steps[+el.dataset.i]; const before = snapshot(); s.done = !s.done; if (s.done) s.doneOn = today(); else delete s.doneOn; if (!s.wait) { const ct = countToday(); ct.n = Math.max(0, ct.n + (s.done ? 1 : -1)); } save(); render(); undoable(s.done ? 'Ticked off.' : 'Un-ticked.', before); },
+    habit: el => { const h = find(el.dataset.id), k = today(); h.log = h.log || {}; if (h.log[k]) delete h.log[k]; else h.log[k] = 1; (h.log[k] ? record : unrecord)('done', h); save(); closeSheet(); render(); if (h.log[k]) toast('Done. That counts.'); },
+    chore: el => { const c = find(el.dataset.id), k = today(); if (c.last === k) c.last = c.prev || null; else { c.prev = c.last; c.last = k; } (c.last === k ? record : unrecord)('done', c); save(); closeSheet(); render(); if (c.last === k) toast('Done. That counts.'); },
+    step: el => { const t = find(el.dataset.id), s = t.steps[+el.dataset.i]; const before = snapshot(); s.done = !s.done; if (s.done) s.doneOn = today(); else delete s.doneOn; if (!s.wait) { (s.done ? record : unrecord)('done', t, s); const ct = countToday(); ct.n = Math.max(0, ct.n + (s.done ? 1 : -1)); } save(); render(); undoable(s.done ? 'Ticked off.' : 'Un-ticked.', before); },
     item: el => { const it = find(el.dataset.id); if (it?.kind === 'list') { closeSheet(); go('l/' + it.id); } else itemSheet(it); },
     tdone: el => { const t = find(el.dataset.id); if (t && curStep(t)) finishStep(t); },
     litem: el => {

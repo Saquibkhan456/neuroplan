@@ -263,3 +263,62 @@ test('words go once nothing that came from them is left', async () => {
   app.tap('del', { id: app.state().items[0].id });
   assert.deepStrictEqual(boot({ saved: app.state() }).state().notes, []);
 });
+
+// Data exactly as v1.16 saved it: no step ids, no history.
+const oldData = () => ({ items: [{ id: 'tax', kind: 'todo', title: 'Tax return', created: TODAY, due: null, skips: 1, snooze: null,
+  steps: [{ t: 'Find papers', min: 5, wait: 0, done: true, where: 'home', took: 7, doneOn: '2026-03-01' }, { t: 'Fill in income', min: 10, wait: 0, done: false, where: 'computer', spent: 4, pickup: 'page 2' }] },
+  { id: 'gym', kind: 'habit', title: 'Gym', created: TODAY, log: {}, days: [] }] });
+const stepsOf = a => a.state().items.find(i => i.id === 'tax').steps;
+const events = a => a.state().events.map(e => e.type);
+
+test('data from the old version loses nothing and gains step ids that stay', () => {
+  const a = boot({ saved: oldData() });
+  const [first, second] = stepsOf(a);
+  assert.ok(first.id && second.id && first.id !== second.id);
+  const { id: i1, ...f } = first, { id: i2, ...s } = second;
+  assert.deepStrictEqual([f, s], oldData().items[0].steps);
+  assert.deepStrictEqual(a.state().events, []);
+  const again = boot({ raw: a.store.get(KEY) });
+  assert.deepStrictEqual(stepsOf(again).map(x => x.id), [i1, i2]);
+});
+
+test('ticking a step off is remembered, and Undo forgets it', () => {
+  const a = boot({ saved: oldData() });
+  a.tap('tdone', { id: 'tax' });
+  const [e] = a.state().events;
+  assert.deepStrictEqual([e.type, e.taskId, e.stepId, e.planned, e.where], ['done', 'tax', stepsOf(a)[1].id, 10, 'computer']);
+  a.tap('close'); a.tap('undo'); // closing the card brings up the Undo bar
+  assert.deepStrictEqual(a.state().events, []);
+});
+
+test('un-ticking a step or a habit takes it out of the history', () => {
+  const a = boot({ saved: oldData() });
+  a.tap('step', { id: 'tax', i: '1' }); a.tap('habit', { id: 'gym' });
+  assert.deepStrictEqual(events(a), ['done', 'done']);
+  a.tap('step', { id: 'tax', i: '1' }); a.tap('habit', { id: 'gym' });
+  assert.deepStrictEqual(events(a), []);
+});
+
+test('every "Not now" answer is kept, not only the last one', () => {
+  const a = boot({ saved: oldData() });
+  a.tap('why', { id: 'tax', r: 'dread' }); a.tap('why', { id: 'tax', r: 'energy' }); a.tap('notnow', { id: 'tax' });
+  assert.deepStrictEqual(a.state().events.map(e => e.reason || e.type), ['dread', 'energy', 'notnow']);
+});
+
+test('history holds no words, drops junk and stays capped', () => {
+  const junk = [null, { type: 'x', taskId: 'tax', at: 1 }, { type: 'done', taskId: '<img>', at: 1 }];
+  const many = Array.from({ length: 1100 }, (_, i) => ({ type: 'done', taskId: 'tax', at: i + 1, title: 'secret', minutes: 9999 }));
+  const list = boot({ saved: { ...oldData(), events: [...junk, ...many] } }).state().events;
+  assert.strictEqual(list.length, 1000);
+  assert.deepStrictEqual(list[0], { at: 101, type: 'done', taskId: 'tax', minutes: 600 });
+});
+
+test('daily backups leave the history out, and going back a day trims it', () => {
+  const at = d => new Date(2026, 2, d, 8).getTime();
+  const events = [{ type: 'done', taskId: 'tax', at: at(1) }, { type: 'done', taskId: 'tax', at: at(2) }];
+  const a = boot({ saved: { ...oldData(), events } });
+  const [backup] = JSON.parse(a.store.get('neuroplan.backups'));
+  assert.strictEqual(backup.state.events, undefined);
+  a.tap('restore', { i: '0' });
+  assert.deepStrictEqual(a.state().events.map(e => e.at), [at(1)]);
+});
