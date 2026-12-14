@@ -361,3 +361,26 @@ test('tapping a kind of help is remembered, and Undo forgets it', () => {
   app.tap('undo');
   assert.deepStrictEqual(app.state().events.map(e => e.type), ['reason']);
 });
+
+// ---------- context: the next appointment is respected ----------
+const dentist = time => ({ id: 'ev', kind: 'event', title: 'Dentist', created: TODAY, date: TODAY, time, dur: 30 });
+const report = min => ({ id: 'r1', kind: 'todo', title: 'Report', created: TODAY, steps: [{ t: 'Write the report', min }] });
+const dayWith = (time, min) => boot({ saved: { items: [report(min), dentist(time)] } }); // the clock says 9:00
+
+test('a step that fits before the next appointment says so', () => {
+  assert.match(dayWith('09:40', 20).html(), /Dentist at 9:40 am, in 40 min\. This fits\./);
+});
+
+test('a step that does not fit offers something short', () => {
+  assert.match(dayWith('09:40', 45).html(), /may not fit[^]*data-a="quick"/);
+});
+
+test('an appointment hours away is not mentioned', () => {
+  assert.doesNotMatch(dayWith('14:00', 45).html(), /in \d+ min\./);
+});
+
+test('"I have some time" never runs into the next appointment', () => {
+  const a = dayWith('09:25', 45);
+  a.tap('quick'); assert.match(a.sheet(), /Dentist in 25 min/);
+  a.tap('qgo', { n: '30' }); assert.match(a.sheet(), /about 15 minutes/);
+});

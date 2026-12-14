@@ -18,6 +18,7 @@ flowchart TB
     subgraph engines["The engines: no screen code"]
         direction LR
         S["strategy<br/>what would unstick them?"]
+        C["context<br/>how is their day now?"]
         U["understanding<br/>what did they mean?"]
         P["planning<br/>what happens, and when?"]
         A["action<br/>what can they do now?"]
@@ -53,6 +54,7 @@ flowchart LR
 | `storage` | The one copy of the data, backups | core, domain |
 | `learning` | Real durations, running-timer record | core, domain, storage |
 | `planning` | Spreading deadlines, today's pick, "why" | the above, learning |
+| `context` | One picture of the day now; pure, data is handed in | core, domain |
 | `strategy` | What to offer when stuck, learning from history | core, domain, storage, learning |
 | `understanding` | Words to items: offline rules and AI | core, domain, storage, planning |
 | `action` | Ticking off, "I have some time", coming back | core, domain, storage, learning, planning |
@@ -90,6 +92,12 @@ Write it only through `learning/history.js`.
 `strategy/help.js` holds the kinds of help for each "What's in the way?" answer. A tap on one is
 recorded as `tried`. If that task is started or finished within 48 hours, it counts for that help.
 After 2 such times it is offered first, marked "helped before". No AI is involved.
+
+## Context
+
+`getContext(data, now)` returns today's appointments, the next one, the usable minutes before it,
+low day and rest, plus facts marked `confirmed` (the person set it) or `assumed` (a default).
+Today and "I have some time" use it. It reads only what is saved: no calendar or screen time yet.
 
 ## Adding something
 

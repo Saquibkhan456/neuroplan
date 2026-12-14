@@ -1,4 +1,5 @@
 // The Today screen.
+import { contextLine } from '../context-line.js';
 import { hintFor } from '../../strategy/help.js';
 import { helpAttrs } from '../help-button.js';
 import { easyStep } from '../../action/recovery.js';
@@ -101,6 +102,7 @@ export function vToday() {
         <h1>${esc(s.t)}</h1>
         ${whyToday(t) ? `<p class="m small because">${esc(whyToday(t))}</p>` : ''}
         <p class="m"><button class="mins est" data-a="est" data-id="${t.id}">${estTxt(s)}<small>${estimate(s).how}</small></button></p>
+        ${contextLine(estimate(s).n)}
         ${rs.length > 1 ? `<p class="m small gain">${esc(t.title)} · ${pct(t)}% → ${pct(t, s)}%</p>` : ''}${isPiece && /^(Tight|Its date)/.test(track(t)?.txt || '') ? trackHtml(t) : ''}
         ${s.pickup ? `<p class="m small pickup">Pick up: ${esc(s.pickup)}</p>` : ''}
         <button class="btn p" data-a="start" data-id="${t.id}">Just start (2 min)</button>${hintHtml(t, s)}

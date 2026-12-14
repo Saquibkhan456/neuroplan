@@ -1,11 +1,15 @@
 // "I have some time" sheets.
+import { getContext } from '../../context/context.js';
+import { state } from '../../storage/store.js';
 import { PLACE_LABEL, quick, quickCandidates, quickDefaults, quickEnergy, quickPlace, setQuick } from '../../action/time-suggestions.js';
 import { esc } from '../../core/text.js';
 import { sheet } from '../sheet.js';
 
 export function quickSheet() {
   quickDefaults();
+  const c = getContext(state);
   sheet(`<h2>How much time do you have?</h2>
+    ${c.next && c.room < 30 ? `<p class="m small">${esc(c.next.title)} in ${c.minutesToNext} min.</p>` : ''}
     <div class="chips">${Object.keys(PLACE_LABEL).map(p => `<button class="chip ${quickPlace === p ? 'on' : ''}" data-a="qplace" data-p="${p}" aria-pressed="${quickPlace === p}">${PLACE_LABEL[p]}</button>`).join('')}</div>
     <div class="chips">${[['ok', 'Energy okay'], ['low', 'Low energy']].map(([e, l]) => `<button class="chip ${quickEnergy === e ? 'on' : ''}" data-a="qenergy" data-e="${e}" aria-pressed="${quickEnergy === e}">${l}</button>`).join('')}</div>
     <div class="duo">${[5, 15, 30].map(n => `<button class="btn ${n === 15 ? 'p' : ''}" data-a="qgo" data-n="${n}">${n} min</button>`).join('')}</div>
