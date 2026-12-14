@@ -75,9 +75,11 @@
   function buildList() {
     const np = NP(), s = np.state, out = [], now = Date.now();
     const k0 = np.today(), snoozed = new Set(laters().map(l => l.extra?.id).filter(Boolean)); // "In 30 min" replaces the planned nudge
-    for (let d = 0; d < 7; d++) {
+    // Only today and tomorrow. If the app isn't opened, nothing new gets planned: no morning after morning of
+    // pings while someone is avoiding it. Opening the app (even after weeks) plans the next two days again.
+    for (let d = 0; d < 2; d++) {
       const k = np.addDays(k0, d);
-      if (d < 2) { // today and tomorrow: one morning summary; only things YOU gave a time buzz on their own
+      { // one morning summary; only things YOU gave a time buzz on their own
         const { plan } = np.planDay(k);
         plan.forEach(p => {
           if (!p.fixed) return; // planned-for-you slots stay quiet in Today: no buzz, never a repeat
@@ -89,8 +91,6 @@
         const morning = at(k, s.day.start);
         if (plan.length && morning > now) out.push({ at: morning, title: 'Good morning',
           body: `${plan.length} small thing${plan.length === 1 ? '' : 's'} today. First: ${(first || plan[0]).title} at ${niceT(np.toHM((first || plan[0]).at))}.`, extra: {} });
-      } else { // later days: one gentle morning nudge, in case the app isn't opened
-        out.push({ at: at(k, s.day.start), title: 'Good morning', body: 'Open NeuroPlan to see today’s small things. It takes a few seconds.', extra: {} });
       }
     }
     // Appointments: an hour before (all-day ones at the start of the day).
@@ -98,7 +98,7 @@
       const when = e.time ? new Date(at(e.date, e.time).getTime() - 3600e3) : at(e.date, s.day.start);
       if (when > now && when - now < 8 * 864e5) out.push({ at: when, title: e.time ? `In an hour: ${e.title}` : `Today: ${e.title}`, body: e.time ? `At ${niceT(e.time)}.` : '', extra: { id: e.id, kind: 'event' } });
     }
-    for (const l of laters()) out.push({ at: new Date(l.at), title: l.title, body: l.body, extra: l.extra || {}, actions: true });
+    for (const l of laters()) if (!l.extra?.id || (np.openKey && np.openKey(l.extra.id) === l.open)) out.push({ at: new Date(l.at), title: l.title, body: l.body, extra: l.extra || {}, actions: true });
     return out.sort((a, b) => a.at - b.at).slice(0, 80);
   }
   async function reschedule() {
@@ -123,7 +123,7 @@
     const np = NP(), ex = a.notification?.extra || {};
     if (!np) return;
     if (a.actionId === 'later') {
-      const l = laters(); l.push({ at: Date.now() + 30 * 60e3, title: a.notification.title, body: a.notification.body, extra: ex });
+      const l = laters(); l.push({ at: Date.now() + 30 * 60e3, title: a.notification.title, body: a.notification.body, extra: ex, open: ex.id && np.openKey ? np.openKey(ex.id) : undefined });
       localStorage.setItem(LATER_KEY, JSON.stringify(l)); changed();
       np.toast('Okay. I’ll nudge you again in 30 minutes.');
       APP.minimizeApp?.().catch(() => {});

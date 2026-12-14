@@ -259,3 +259,8 @@ main:has(> .path) > .field { font-weight: 500; color: var(--m); font-size: .9rem
 #sheet .chip[data-a="why"], #sheet .chips:has([data-a="laterh"]) .chip { padding: 12px 18px; font-size: 1rem; }
 #sheet .chip:active { border-color: var(--a); background: var(--as); }
 #sheet .btn.danger { color: var(--m); border-color: var(--l); }
+/* Keyboard focus (v1.7): a calm, clear ring for keyboard users only. Dialog containers take focus quietly. */
+:focus-visible { outline: 3px solid var(--a); outline-offset: 3px; border-radius: 12px; }
+.btn:focus-visible, .chip:focus-visible { outline-offset: 3px; }
+.nav button:focus-visible { outline-offset: -2px; border-radius: 14px; }
+[tabindex="-1"]:focus, [tabindex="-1"]:focus-visible { outline: none; }
