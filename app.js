@@ -35,7 +35,9 @@
     for (let keep = 7; keep > 0; keep--) { try { localStorage.setItem(BACKUPS, JSON.stringify(list.slice(0, keep))); return; } catch {} } // phone storage full: keep fewer
   }
   const save = () => { autoBackup(); localStorage.setItem(KEY, JSON.stringify(state)); window.NPNative?.changed(); }; // the Android app re-plans its nudges
-  const NATIVE = !!window.NPNative; // running as the Android app (see native.js)
+  const NATIVE = !!window.NPNative;
+  const VERSION = '1.13', VER_KEY = 'neuroplan.ver';
+  const WHATS_NEW = 'Screen readers can follow every screen, and Settings has a Privacy page.'; // running as the Android app (see native.js)
   // Safety: wipe the API key left behind by the old version (v0.5), so the key lives in one place only.
   try { const old = JSON.parse(localStorage.getItem('neuroplan.v1')); if (old?.ai?.key) { old.ai.key = ''; old.ai.enabled = false; localStorage.setItem('neuroplan.v1', JSON.stringify(old)); } } catch {}
 
@@ -372,7 +374,7 @@
     tickWaits();
     renderedDay = today();
     const empty = !state.items.length;
-    const views = { today: empty ? vWelcome : vToday, dump: vDump, thinking: vThinking, review: vReview, plans: vPlans, week: vWeek, p: vPath, l: vList, routines: vRoutines, settings: vSettings };
+    const views = { today: empty ? vWelcome : vToday, dump: vDump, thinking: vThinking, review: vReview, plans: vPlans, week: vWeek, p: vPath, l: vList, routines: vRoutines, settings: vSettings, privacy: vPrivacy };
     try { $('#main').innerHTML = (views[view] || vToday)(); if (freshFreeze) { freshFreeze = false; save(); } }
     catch (err) {
       console.error(err);
@@ -494,7 +496,7 @@
     // A finite day: "Today: 3 pieces · about 35 min", one tick per piece. When they're done (or it's late), the day closes.
     const pcsAll = piecesOn(k), dtAll = doneToday(), totAll = dtAll + pcsAll.length;
     const minsAll = state.items.reduce((n, x) => n + (x.kind === 'todo' ? x.steps.filter(s => s.doneOn === k).reduce((a, s) => a + pieceMin(s), 0) : 0), 0) + pcsAll.reduce((a, p) => a + pieceMin(p.s), 0);
-    const dayline = totAll && !ct.rest ? `<p class="dayline">${pcsAll.length ? `Today: ${totAll} piece${totAll === 1 ? '' : 's'} · about ${minsAll} min` : 'Today’s pieces are done ✓'} <span class="ticks">${'<i class="d"></i>'.repeat(dtAll)}${'<i></i>'.repeat(pcsAll.length)}</span></p>` : '';
+    const dayline = totAll && !ct.rest ? `<p class="dayline">${pcsAll.length ? `Today: ${totAll} piece${totAll === 1 ? '' : 's'} · about ${minsAll} min` : 'Today’s pieces are done ✓'} <span class="ticks" aria-hidden="true">${'<i class="d"></i>'.repeat(dtAll)}${'<i></i>'.repeat(pcsAll.length)}</span></p>` : '';
     const evening = !ct.rest && !ct.more && !(t && t.time) && ((dtAll > 0 && !pcsAll.length) || dayNowMin() >= dayEndMin() - 120);
     if (ct.rest) {
       top = `<div class="card calm"><h1>Today was enough.</h1><p class="m">Everything waits for tomorrow. No more nudges today. Rest is part of the plan.</p>
@@ -523,7 +525,7 @@
           <p class="m"><span class="mins">${s.min} min</span>${rs.length > 1 ? ` · ${esc(t.title)}` : ''}</p>${usualHtml(usualMin(s))}
           ${TALKY.test(s.t) ? `<p class="m small"><button class="link inline" data-a="script" data-id="${t.id}">Help me say it</button></p>` : ''}
           ${t.why ? `<p class="m small why">${esc(t.why)}</p>` : ''}
-          ${rs.length > 1 ? `<div class="segs">${rs.map(x => `<i class="${x.done ? 'd' : ''}"></i>`).join('')}</div>
+          ${rs.length > 1 ? `<div class="segs" aria-hidden="true">${rs.map(x => `<i class="${x.done ? 'd' : ''}"></i>`).join('')}</div>
           <p class="m small gain">Moves it ${pct(t)}% → ${pct(t, s)}%</p>` : ''}${isPiece ? trackHtml(t) : ''}
           ${s.pickup ? `<p class="m small pickup">Pick up: ${esc(s.pickup)}</p>` : ''}
           <button class="btn p" data-a="start" data-id="${t.id}">Just start (2 min)</button>
@@ -569,7 +571,7 @@
       const rs = realSteps(t), dn = rs.filter(s => s.done).length, s = curStep(t);
       return `<button class="row" data-a="go" data-v="p/${t.id}"><b>${esc(t.title)}</b>
         <small>${s ? `${pct(t)}% · ${s.wait ? `waiting: ${esc(s.t)}` : `next: ${esc(s.t)}`}${track(t) ? ` · ${esc(track(t).txt.toLowerCase())}` : ''}` : 'finished'}</small>
-        <div class="bar"><span data-w="${rs.length ? dn / rs.length * 100 : 0}"></span></div></button>`;
+        <div aria-hidden="true" class="bar"><span data-w="${rs.length ? dn / rs.length * 100 : 0}"></span></div></button>`;
     };
     const lists = state.items.filter(i => i.kind === 'list');
     return `<h1>Plans</h1>${open.length ? `<button class="btn g" data-a="go" data-v="week">See the week</button>` : ''}
@@ -602,7 +604,7 @@
     if (!t) return `<h1>Not found</h1><button class="btn" data-a="go" data-v="plans">Back to plans</button>`;
     const cur = curStep(t);
     return `<button class="link" data-a="go" data-v="plans" aria-label="Back to plans">‹ Plans</button>
-      <h1>${esc(t.title)}</h1><p class="m">${pct(t)}% of the way there</p><div class="bar"><span data-w="${pct(t)}"></span></div>${trackHtml(t)}
+      <h1>${esc(t.title)}</h1><p class="m">${pct(t)}% of the way there</p><div aria-hidden="true" class="bar"><span data-w="${pct(t)}"></span></div>${trackHtml(t)}
       <div class="path">
         ${t.steps.map((s, i) => { const d = !s.done ? stepDay(t, s) : null;
           return `<button class="node ${s.done ? 'done' : s === cur ? 'now' : 'later'} ${s.wait ? 'wait' : ''}" data-a="step" data-id="${t.id}" data-i="${i}">
@@ -648,7 +650,7 @@
         <div class="dots" aria-hidden="true">${dots(h)}</div></button>`; }).join('')}</div>` : ''}
       ${ch.length ? `<div class="grp"><h3><i class="k-chore"></i>Chores</h3>${ch.map(c => { const f = choreFresh(c); return `<button class="row" data-a="item" data-id="${c.id}"><b>${esc(c.title)}</b>
         <small>${c.last === k ? 'Done today' : choreDue(c) ? 'Due now' : f < .35 ? 'Due soon' : 'Fine for now'}</small>
-        <div class="bar chore"><span data-w="${f * 100}"></span></div></button>`; }).join('')}</div>` : ''}
+        <div aria-hidden="true" class="bar chore"><span data-w="${f * 100}"></span></div></button>`; }).join('')}</div>` : ''}
       ${!hb.length && !ch.length ? `<p class="m">Nothing yet. Tell me about things you want to do regularly, like “read Quran after Fajr” or “laundry once a week”.</p>` : ''}`;
   }
 
@@ -675,8 +677,21 @@
         ${readBackups().length ? `<button class="btn g" data-a="backups">Go back to an earlier day</button>` : ''}
         <label class="btn">Load a backup file<input type="file" accept="application/json" data-change="import" hidden></label>
       </div>
+      <div class="box"><h2>Privacy</h2><p class="m small">No account, no ads, no tracking.</p><button class="btn g" data-a="go" data-v="privacy">What stays on this phone</button></div>
       <div class="box"><h2>Start fresh</h2><button class="btn danger" data-a="reset">Erase everything on this phone</button></div>
-      <p class="m small">NeuroPlan v1.12</p>`;
+      <p class="m small">NeuroPlan v${VERSION}</p>`;
+  }
+
+  // One plain screen: where each kind of data goes. Only true statements; keep in step with the CSP (connect-src).
+  function vPrivacy() {
+    return `<button class="link" data-a="go" data-v="settings" aria-label="Back to settings">‹ Settings</button>
+      <h1>Your privacy</h1><div class="privacy">
+      <h2>Stays on this phone</h2><p class="m">Everything you save: plans, routines, lists, what you’ve done. There’s no account and no NeuroPlan server. No ads, no tracking, no analytics.</p>
+      <h2>Talking</h2><p class="m">When you tap the mic, your phone’s own speech service turns your voice into text${NATIVE ? ' (on most phones that’s Google’s)' : ' (in Chrome, that’s Google’s)'}. Only the words come back to NeuroPlan.</p>
+      <h2>The AI helper</h2><p class="m">${state.ai.enabled ? 'It’s on.' : 'It’s off.'} When it’s on, what you say or type to be sorted, and steps to break down, go to Anthropic (the makers of Claude) with your own key. The key stays on this phone. When it’s off, nothing leaves the phone.</p>
+      <h2>Backups</h2><p class="m">A copy is kept on this phone each day. A backup file goes only where you choose to save or send it.</p>
+      <h2>Take it with you, or delete it</h2><p class="m">Save a backup file to keep everything. Erase everything removes it all from this phone.</p>
+      <button class="btn" data-a="export">Save a backup file</button><button class="btn g" data-a="go" data-v="settings">Back to settings</button></div>`;
   }
 
   // ---------- sheets, focus, toast ----------
@@ -735,7 +750,7 @@
     $('#toast').hidden = true; closeSheet();
     const f = $('#focus');
     f.innerHTML = `<p class="m">${esc(p.sub || '')}</p><div class="sp"></div><h1>${esc(p.title)}</h1>${p.pickup ? `<p class="m small pickup">Pick up: ${esc(p.pickup)}</p>` : ''}${p.link ? linkBtn(p.link) : ''}${usualHtml(p.usual)}${p.talky ? `<p class="m small" id="fscriptbtn"><button class="link inline" data-a="script" data-id="${p.id}">Help me say it</button></p><div id="fscript" hidden></div>` : ''}
-      <div class="clock up" id="clock"></div><div class="bar soft"><span id="ffill"></span></div>
+      <div class="clock up" id="clock"></div><div aria-hidden="true" class="bar soft"><span id="ffill"></span></div>
       <p class="m" id="fnote">${p.partial ? `Just the first ${minutes} minutes. Stopping after is fine.` : 'Two minutes is enough. Keep going only if you want to.'}</p><div class="sp"></div>
       ${p.look ? `<button class="btn p" data-a="fpart">I looked ✓</button><button class="btn" data-a="lookreal">I’m doing it now</button>` // a look counts as a start, never as finishing the step
         : p.partial ? `<button class="btn p" data-a="fdone">I finished it</button><button class="btn" data-a="fpart">I made a start</button>`
@@ -878,7 +893,7 @@
     $('#toast').hidden = true; lastUndo = undo;
     const nx = curStep(t), to = pct(t), multi = t.steps.length > 1, r = track(t), d = nx && stepDay(t, nx);
     sheet(`<h2>${nx || !multi ? 'Nice. That counts.' : 'Finish line ✓'}</h2>
-      ${multi ? `<div class="bar"><span data-w="${from}"></span></div><p class="m">${esc(t.title)}: ${from}% → ${to}%.${nx && r ? ` ${esc(r.txt)}.` : ''}</p>` : ''}
+      ${multi ? `<div aria-hidden="true" class="bar"><span data-w="${from}"></span></div><p class="m">${esc(t.title)}: ${from}% → ${to}%.${nx && r ? ` ${esc(r.txt)}.` : ''}</p>` : ''}
       ${!nx && multi ? '<p class="m small">That’s one less thing on your mind.</p>' : ''}
       <button class="btn p" data-a="close">Nice</button>
       ${nx ? `<p class="m small next">Next: ${esc(nx.wait ? `Check: ${nx.t}` : nx.t)} · ${d ? niceDay(d) : 'soon'}${nx.wait ? '' : ` · <button class="link inline" data-a="nextnow" data-id="${t.id}">Keep going</button>`}</p>` : ''}
@@ -1956,6 +1971,9 @@ ${existing}`;
   if (!NATIVE && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   checkAway();
   route();
+  // After an update: one or two plain lines on what changed, once. Never on a fresh install.
+  { const was = localStorage.getItem(VER_KEY); localStorage.setItem(VER_KEY, VERSION);
+    if (was && was !== VERSION && WHATS_NEW && !loadProblem) setTimeout(() => toast(`New in v${VERSION}: ${WHATS_NEW}`), 900); }
   if (loadProblem) setTimeout(() => toast(loadProblem === 'restored'
     ? 'Your saved things couldn’t be read, so I brought back the newest daily backup. Nothing was deleted.'
     : 'Your saved things couldn’t be read. A copy is kept safe on this phone; nothing was deleted.'), 600);

@@ -1,9 +1,9 @@
 /* NeuroPlan v1.2. Calm, one-thing-at-a-time design. Follows the phone's light/dark setting. */
 :root {
   /* Softer sage palette (v1.7). */
-  --bg: #f3f5f2; --s: #ffffff; --t: #2b3633; --m: #66736f; --l: #e1e7e2;
-  --a: #3f7d6f; --ai: #ffffff; --as: #e4efe9;
-  --habit: #4f8f80; --chore: #c2a66a; --todo: #8299bd; --event: #c08a7c; --list: #a08cc2; --park: #a9b2ae;
+  --bg: #f3f5f2; --s: #ffffff; --t: #2b3633; --m: #5c6965; --l: #e1e7e2;
+  --a: #376e62; --ai: #ffffff; --as: #e4efe9;
+  --habit: #4f8f80; --chore: #c2a66a; --todo: #8299bd; --event: #c08a7c; --list: #a08cc2; --park: #7d8884;
   --danger: #a8402f; --shadow: 0 1px 4px rgba(30,50,45,.04);
   color-scheme: light dark;
   --micsvg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z'/%3E%3C/svg%3E");
@@ -13,6 +13,7 @@
     --bg: #161b1a; --s: #1c2221; --t: #e2e9e6; --m: #9aa8a4; --l: #2a3331;
     --a: #6fbcae; --ai: #0d1716; --as: #1f2a28; --shadow: none;
     --habit: #6fbcae; --chore: #b89a5a; --todo: #7189ad; --event: #b07d70; --list: #9580b8; --park: #7d8884;
+    --danger: #e58f7f;
     --micsvg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%230d1716' d='M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z'/%3E%3C/svg%3E");
   }
 }
@@ -84,7 +85,7 @@ details.park summary { color: var(--m); padding: 10px 2px; cursor: pointer; }
 .sub { color: var(--m); font-size: .85rem; margin: 22px 0 2px; }
 .tick { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--l); padding: 12px 0; }
 .tick:last-child { border-bottom: 0; }
-.ring { width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--l); flex: none; }
+.ring { width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--park); flex: none; }
 .ring.d { background: var(--a); border-color: var(--a); }
 .ring.ev { border-color: var(--event); width: auto; min-width: 32px; padding: 4px 7px; border-radius: 16px; font-size: .72rem; font-weight: 700; color: var(--event); height: auto; }
 .tick b { display: block; font-weight: 600; }
@@ -149,7 +150,7 @@ details.park summary { color: var(--m); padding: 10px 2px; cursor: pointer; }
 .prow small { color: var(--m); font-size: .85rem; }
 .link.quiet { align-self: center; color: var(--m); font-weight: 500; font-size: .9rem; }
 .toast span { overflow-wrap: anywhere; }
-.toast button { white-space: nowrap; flex: none; }
+.toast button { white-space: nowrap; flex: none; min-height: 44px; min-width: 44px; margin: -8px -6px -8px 0; padding: 0 6px; } /* 44px tap target without a taller toast */
 .sheet-body .link.quiet { display: block; margin: 8px auto 0; text-align: center; }
 /* Two buttons side by side (Today actions, time choices) */
 .duo { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
@@ -311,3 +312,26 @@ main:has(> .path) > .field { font-weight: 500; color: var(--m); font-size: .9rem
 .focus { overflow-y: auto; }
 .focus #fscript { max-width: 420px; width: 100%; margin: 8px auto 0; }
 #fscriptbtn { margin: 4px 0; }
+
+/* ---------- Phase 4: easy to tap, easy to read (UI chat) ---------- */
+/* Every tap target is at least 48px tall, without making the screen look busier. */
+.btn, .link, .chip, .nav button, details > summary { min-height: 48px; }
+.link, .nav button { display: inline-flex; align-items: center; justify-content: center; }
+.nav button { min-width: 64px; }
+/* Inline links inside a sentence keep their look but get a taller invisible tap area. */
+.link.inline { display: inline; min-height: 0; padding: 14px 4px; margin: -14px -2px; }
+label.toggle { min-height: 48px; }
+/* At large font sizes, let rows wrap instead of clipping text. */
+.btn, .chip, .rpiece b, .wins li, h1, h2 { overflow-wrap: anywhere; }
+/* Big text: nav labels share the width evenly and stay one word on one line (they cap at the screen width). */
+.nav button { flex: 1 1 0; min-width: 0; line-height: 1.15; white-space: nowrap; font-size: min(.8rem, 3.6vw); }
+.nav .mic { flex: none; }
+/* The minutes ring and the timer clock grow with big text instead of squeezing it. */
+.mins { width: max(104px, 5em); height: max(104px, 5em); white-space: nowrap; }
+/* Privacy screen and "What's new" sheet (markup from the UX chat). */
+.privacy h2 { font-size: 1.05rem; margin: 22px 0 4px; color: var(--a); }
+.privacy h2:first-of-type { margin-top: 12px; }
+.privacy p.m { line-height: 1.5; margin: 0 0 6px; }
+.whatsnew { text-align: center; }
+.whatsnew h2 { color: var(--a); }
+.whatsnew p.m { line-height: 1.5; }
