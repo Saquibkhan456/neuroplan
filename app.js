@@ -1,4 +1,4 @@
-// NeuroPlan v1.10: say what's on your mind, the app sorts it, you see one thing at a time.
+// NeuroPlan v1.14: say what's on your mind, the app sorts it, you see one thing at a time.
 // All data stays in this browser (localStorage). The AI is off unless you turn it on and add your own key.
 (() => {
   'use strict';
@@ -36,8 +36,8 @@
   }
   const save = () => { autoBackup(); localStorage.setItem(KEY, JSON.stringify(state)); window.NPNative?.changed(); }; // the Android app re-plans its nudges
   const NATIVE = !!window.NPNative;
-  const VERSION = '1.13', VER_KEY = 'neuroplan.ver';
-  const WHATS_NEW = 'Screen readers can follow every screen, and Settings has a Privacy page.'; // running as the Android app (see native.js)
+  const VERSION = '1.14', VER_KEY = 'neuroplan.ver';
+  const WHATS_NEW = 'A calmer finish: after Done, keep going on the same thing or head back to today. Fewer buttons on Today.'; // running as the Android app (see native.js)
   // Safety: wipe the API key left behind by the old version (v0.5), so the key lives in one place only.
   try { const old = JSON.parse(localStorage.getItem('neuroplan.v1')); if (old?.ai?.key) { old.ai.key = ''; old.ai.enabled = false; localStorage.setItem('neuroplan.v1', JSON.stringify(old)); } } catch {}
 
@@ -491,7 +491,7 @@
         <p class="m">Nothing is lost. Everything you saved is still here.</p>${passed}
         ${e ? `<p class="m small">An easy way back in:</p><h2>${esc(e.s.t)}</h2><p class="m small">${e.s.min} min</p>
           <button class="btn p" data-a="backstart" data-id="${e.t.id}">Start with this</button>` : ''}
-        <button class="btn ${e ? 'g' : 'p'}" data-a="backok">Show me today</button></div>`;
+        <button class="${e ? 'link quiet' : 'btn p'}" data-a="backok">Show me today</button></div>`;
     }
     // A finite day: "Today: 3 pieces · about 35 min", one tick per piece. When they're done (or it's late), the day closes.
     const pcsAll = piecesOn(k), dtAll = doneToday(), totAll = dtAll + pcsAll.length;
@@ -523,13 +523,13 @@
         top = `<div class="card"><span class="label">Now</span>
           <h1>${esc(s.t)}</h1>
           <p class="m"><span class="mins">${s.min} min</span>${rs.length > 1 ? ` · ${esc(t.title)}` : ''}</p>${usualHtml(usualMin(s))}
-          ${TALKY.test(s.t) ? `<p class="m small"><button class="link inline" data-a="script" data-id="${t.id}">Help me say it</button></p>` : ''}
+
           ${t.why ? `<p class="m small why">${esc(t.why)}</p>` : ''}
           ${rs.length > 1 ? `<div class="segs" aria-hidden="true">${rs.map(x => `<i class="${x.done ? 'd' : ''}"></i>`).join('')}</div>
           <p class="m small gain">Moves it ${pct(t)}% → ${pct(t, s)}%</p>` : ''}${isPiece ? trackHtml(t) : ''}
           ${s.pickup ? `<p class="m small pickup">Pick up: ${esc(s.pickup)}</p>` : ''}
           <button class="btn p" data-a="start" data-id="${t.id}">Just start (2 min)</button>
-          <button class="btn g" data-a="whynot" data-id="${t.id}">Not now</button>${then}</div>`;
+          <button class="link quiet" data-a="whynot" data-id="${t.id}">Not now</button>${then}</div>`;
       }
     } else {
       top = `<div class="card calm"><h1>Nothing you need to do right now.</h1><p class="m">If something’s on your mind, tap the mic.</p></div>`;
@@ -554,12 +554,11 @@
       ${softOpen.length || done.length ? `<details class="park"><summary>${softOpen.length ? `+${softOpen.length} small thing${softOpen.length === 1 ? '' : 's'}, no rush` : `Done today (${done.length}) ✓`}</summary>
         ${softOpen.map(r => r.html).join('')}${softOpen.length && done.length ? `<p class="sub">Done today ✓</p>` : ''}${done.map(r => r.html).join('')}</details>` : ''}`;
     const reminded = NATIVE ? state.nudges : state.calDay === k;
-    const actions = `<div class="duo"><button class="btn" data-a="quick">I have some time</button>${reminded ? '' : `<button class="btn" data-a="plan">Remind me today</button>`}</div>
-      ${reminded ? nudgeBlocked() ? `<p class="m small remind">Your phone is holding nudges back. <button class="link inline" data-a="nudgeset">Fix it (1 min)</button></p>`
-        : `<p class="m small remind">✓ ${NATIVE ? 'Nudges are on.' : 'Today’s reminders are in your calendar.'} <button class="link inline" data-a="plan">See them</button></p>` : ''}`;
+    // Only one thing here now: an honest line if the phone blocks nudges. The rest lives in the "⋯" menu.
+    const actions = nudgeBlocked() ? `<p class="m small remind">Your phone is holding nudges back. <button class="link inline" data-a="nudgeset">Fix it (1 min)</button></p>` : '';
+    const dateRow = `<div class="daterow"><p class="date">${WDL[d.getDay()]}</p><button class="more" data-a="todaymenu" aria-label="More">⋯</button></div>`;
     if (ct.rest) return `<p class="date">${WDL[d.getDay()]}</p>${top}${ev.length ? `<p class="sub">Still on today</p><div>${ev.map(e => `<div class="tick"><span class="ring ev">${esc(niceTime(e.time) || 'today')}</span><div><b>${esc(e.title)}</b><small>Appointment</small></div></div>`).join('')}</div>` : ''}`;
-    const fresh = t || open.length ? `<button class="link quiet" data-a="rest">Rough day? Fresh start</button>` : '';
-    return `<p class="date">${WDL[d.getDay()]}</p>${weekCard()}${evening && pcsAll.length ? '' : dayline}${top}${evening ? '' : actions}${list}${evening ? '' : fresh}`;
+    return `${dateRow}${weekCard()}${evening && pcsAll.length ? '' : dayline}${top}${evening ? '' : actions}${list}`;
   }
 
   function vPlans() {
@@ -677,6 +676,10 @@
         ${readBackups().length ? `<button class="btn g" data-a="backups">Go back to an earlier day</button>` : ''}
         <label class="btn">Load a backup file<input type="file" accept="application/json" data-change="import" hidden></label>
       </div>
+      <div class="box"><h2>After a step</h2>
+        <label class="field">When you finish a piece<select data-change="after">
+          ${[['ask', 'Ask me (keep going, or back to the plan)'], ['go', 'Always keep going'], ['back', 'Always back to the plan']].map(([v, l]) => `<option value="${v}" ${(localStorage.getItem(AFTER_KEY) || 'ask') === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select></label></div>
       <div class="box"><h2>Privacy</h2><p class="m small">No account, no ads, no tracking.</p><button class="btn g" data-a="go" data-v="privacy">What stays on this phone</button></div>
       <div class="box"><h2>Start fresh</h2><button class="btn danger" data-a="reset">Erase everything on this phone</button></div>
       <p class="m small">NeuroPlan v${VERSION}</p>`;
@@ -733,6 +736,21 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; lastUndo = null; }, undo ? (msg.length > 70 ? 9000 : 6000) : 3000);
   }
   let lastUndo = null;
+  // A small "Done ✓ · Undo" bar at the bottom for 5 seconds (instead of an Undo button in the card).
+  let undoTimer = null;
+  function undoBar(undo) {
+    let u = $('#undobar'); if (!u) { u = document.createElement('div'); u.id = 'undobar'; u.className = 'undobar'; u.setAttribute('role', 'status'); document.body.appendChild(u); }
+    u.innerHTML = `<span>Done ✓</span><button class="link" data-a="undo">Undo</button>`; u.classList.remove('out'); u.hidden = false; lastUndo = undo;
+    clearTimeout(undoTimer); undoTimer = setTimeout(() => { u.classList.add('out'); undoTimer = setTimeout(() => { u.hidden = true; if (lastUndo === undo) lastUndo = null; }, 400); }, 5000);
+  }
+  const hideUndoBar = () => { const u = $('#undobar'); if (u) u.hidden = true; clearTimeout(undoTimer); };
+  // Close a calm sheet by itself after a while, unless the person has touched it.
+  function autoClose(sel, ms) {
+    const el = $('#sheet ' + sel); if (!el) return;
+    let touched = false; el.addEventListener('pointerdown', () => { touched = true; }, { once: true });
+    setTimeout(() => { if (!touched && el.isConnected && !$('#sheet').hidden) closeSheet(); }, ms);
+  }
+  const AFTER_KEY = 'neuroplan.after'; // after a step: ask (default) | go (keep going) | back (back to the plan)
   const snapshot = () => JSON.stringify({ items: state.items, today: state.today });
   const undoable = (msg, before, extra) => toast(msg, () => { const b = JSON.parse(before); state.items = b.items; state.today = b.today; save(); render(); }, extra);
 
@@ -889,15 +907,20 @@
     save(); render();
     const undo = () => { const b = JSON.parse(before); state.items = b.items; state.today = b.today; save(); render(); };
     if (quick) { toast('Done. That counts.', undo); return; } // "I have some time" shows its own next sheet
-    // One calm moment: the bar fills, then "Nice". The next piece sits quietly underneath, with no push.
-    $('#toast').hidden = true; lastUndo = undo;
-    const nx = curStep(t), to = pct(t), multi = t.steps.length > 1, r = track(t), d = nx && stepDay(t, nx);
-    sheet(`<h2>${nx || !multi ? 'Nice. That counts.' : 'Finish line ✓'}</h2>
-      ${multi ? `<div aria-hidden="true" class="bar"><span data-w="${from}"></span></div><p class="m">${esc(t.title)}: ${from}% → ${to}%.${nx && r ? ` ${esc(r.txt)}.` : ''}</p>` : ''}
-      ${!nx && multi ? '<p class="m small">That’s one less thing on your mind.</p>' : ''}
-      <button class="btn p" data-a="close">Nice</button>
-      ${nx ? `<p class="m small next">Next: ${esc(nx.wait ? `Check: ${nx.t}` : nx.t)} · ${d ? niceDay(d) : 'soon'}${nx.wait ? '' : ` · <button class="link inline" data-a="nextnow" data-id="${t.id}">Keep going</button>`}</p>` : ''}
-      <button class="link quiet" data-a="undo">Undo</button>`);
+    // One calm card, at most 2 choices: keep going on THIS task, or back to the plan. Undo is a small bar, not a button here.
+    // It closes by itself after a few seconds if nothing is tapped. Keeping going is a bonus: the roadmap re-spreads the rest.
+    const nx = curStep(t), to = pct(t), multi = t.steps.length > 1, d = nx && stepDay(t, nx), after = localStorage.getItem(AFTER_KEY) || 'ask';
+    $('#toast').hidden = true;
+    if (after === 'back') { toast(multi ? `${t.title}: ${from}% → ${to}%` : 'That counts.'); undoBar(undo); return; } // toast first: it would clear the undo
+    undoBar(undo);
+    if (nx && !nx.wait && after === 'go') { openFocus(t); return; }
+    sheet(`<div class="donecard"><div class="ok" aria-hidden="true"></div>
+      <h2>${nx || !multi ? esc(s.t) : 'Finish line ✓'}</h2>
+      ${multi ? `<p class="m small goal">${esc(t.title)} · ${from}% → ${to}%</p><div aria-hidden="true" class="bar"><span data-w="${from}"></span></div>` : ''}
+      ${nx && !nx.wait ? `<button class="btn p" data-a="nextnow" data-id="${t.id}">Keep going: ${esc(nx.t)} · ${nx.min} min</button>
+        <button class="link quiet" data-a="close">Back to today’s plan</button>`
+      : `${nx ? `<p class="m small next">Next: check ${esc(nx.t)} · ${d ? niceDay(d) : 'soon'}</p>` : ''}<button class="btn p" data-a="close">Back to today</button>`}</div>`);
+    autoClose('.donecard', 6000);
     document.querySelectorAll('#sheet [data-w]').forEach(el => { el.style.width = Math.round(+el.dataset.w) + '%'; setTimeout(() => { el.style.width = to + '%'; }, 60); });
   }
 
@@ -1622,7 +1645,7 @@ ${existing}`;
       if (had.trim()) toast('Cleared.', () => { state.draft = had; state.draftAt = Date.now(); save(); go('dump/type'); });
     },
     close: closeSheet,
-    undo: () => { const u = lastUndo; $('#toast').hidden = true; lastUndo = null; if (u) closeSheet(); u && u(); },
+    undo: () => { const u = lastUndo; $('#toast').hidden = true; hideUndoBar(); lastUndo = null; if (u) { closeSheet(); if (!$('#focus').hidden) closeFocus(); } u && u(); },
     sort: async () => { await stopListening(); const ta = $('#dumpText'); if (ta) state.draft = ta.value; save(); sortDump(); },
     redo: () => { state.pending = null; save(); go('dump'); },
     fix: el => fixSheet(+el.dataset.i),
@@ -1806,6 +1829,15 @@ ${existing}`;
     nyes: () => { closeSheet(); toast('Great. Nudges can reach you.'); },
     nno: () => nudgeSheet('Let’s check the switches. If all are ticked, restarting the phone often fixes it.'),
     nudgeset: () => nudgeSheet(),
+    // Today's "⋯": the extras, out of the way.
+    todaymenu: () => {
+      const k = today(), any = !!nowPick() || piecesOn(k).length, reminded = NATIVE ? state.nudges : state.calDay === k;
+      sheet(`<div class="todaymenu"><h2>More</h2>
+        <button class="btn g" data-a="quick">I have some time</button>
+        ${NATIVE && reminded ? `<button class="btn g" data-a="plan">Today’s nudges</button>` : `<button class="btn g" data-a="plan">Remind me today</button>`}
+        ${any && !countToday().rest ? `<button class="btn g" data-a="rest">Rough day? Fresh start</button>` : ''}
+        <button class="link quiet" data-a="close">Close</button></div>`);
+    },
     weekok: () => { localStorage.setItem(WEEK_SEEN, today()); render(); },
     script: el => { const t = find(el.dataset.id); if (t?.kind === 'todo') scriptSheet(t); },
     sccopy: () => navigator.clipboard?.writeText(scriptLines().join('\n')).then(() => toast('Copied.'), () => toast('Couldn’t copy. You can read it from here.')),
@@ -1851,6 +1883,7 @@ ${existing}`;
     draft: el => { state.draft = el.value; state.draftAt = Date.now(); save(); },
     rename: el => { const i = +el.dataset.i, it = state.pending[i]; it.title = cap1(el.value.trim().slice(0, 120)) || it.title; save(); render(); fixSheet(i); },
     // Simple edits after capture: name, day, time, how often.
+    after: el => { localStorage.setItem(AFTER_KEY, ['ask', 'go', 'back'].includes(el.value) ? el.value : 'ask'); toast('Okay.'); },
     hard: el => { const t = find(el.dataset.id); if (!t) return; t.hard = el.checked; save(); render(); toast(el.checked ? 'Okay. That date stays put.' : 'Okay. That date can move if it needs to.'); },
     field: el => {
       const it = find(el.dataset.id); if (!it) return;

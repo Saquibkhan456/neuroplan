@@ -165,21 +165,21 @@ details.park summary { color: var(--m); padding: 10px 2px; cursor: pointer; }
 main > .link.quiet[data-a="rest"] { display: block; margin: 24px auto 8px; }
 
 /* Today, "just one thing" look (v1.7): one centred card, a calm ring for the minutes, everything else quiet. */
-main:has(> .date) > .card { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 28px 22px 18px; }
-main:has(> .date) > .card .label { order: -2; }
-main:has(> .date) > .card:not(.evening) > p.m:not(.small) { order: -1; margin: 10px 0 14px; }
-main:has(> .date) > .card h1 { font-size: 1.5rem; margin: 0 0 4px; }
-main:has(> .date) > .card .segs { width: 100%; }
-main:has(> .date) > .card .btn { width: 100%; }
+main:has(> .daterow, > .date) > .card { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 28px 22px 18px; }
+main:has(> .daterow, > .date) > .card .label { order: -2; }
+main:has(> .daterow, > .date) > .card:not(.evening) > p.m:not(.small) { order: -1; margin: 10px 0 14px; }
+main:has(> .daterow, > .date) > .card h1 { font-size: 1.5rem; margin: 0 0 4px; }
+main:has(> .daterow, > .date) > .card .segs { width: 100%; }
+main:has(> .daterow, > .date) > .card .btn { width: 100%; }
 .mins { display: flex; align-items: center; justify-content: center; width: 104px; height: 104px; margin: 0 auto 8px; border-radius: 50%; border: 6px solid var(--as); border-top-color: var(--a); color: var(--t); font-size: 1.15rem; font-weight: 600; }
-main:has(> .date) > .duo { display: flex; justify-content: center; gap: 4px; margin-top: 6px; }
-main:has(> .date) > .duo .btn { width: auto; margin: 0; padding: 10px 12px; border: 0; background: none; color: var(--m); font-weight: 500; font-size: .9rem; }
-main:has(> .date) > .sub { margin-top: 28px; }
+main:has(> .daterow, > .date) > .duo { display: flex; justify-content: center; gap: 4px; margin-top: 6px; }
+main:has(> .daterow, > .date) > .duo .btn { width: auto; margin: 0; padding: 10px 12px; border: 0; background: none; color: var(--m); font-weight: 500; font-size: .9rem; }
+main:has(> .daterow, > .date) > .sub { margin-top: 28px; }
 /* Today: the folded small-things list opens from a quiet centred link. */
-main:has(> .date) > details.park { margin-top: 18px; }
-main:has(> .date) > details.park > summary { list-style: none; text-align: center; font-size: .9rem; font-weight: 500; padding: 12px; }
-main:has(> .date) > details.park > summary::-webkit-details-marker { display: none; }
-main:has(> .date) > details.park[open] > summary { color: var(--t); }
+main:has(> .daterow, > .date) > details.park { margin-top: 18px; }
+main:has(> .daterow, > .date) > details.park > summary { list-style: none; text-align: center; font-size: .9rem; font-weight: 500; padding: 12px; }
+main:has(> .daterow, > .date) > details.park > summary::-webkit-details-marker { display: none; }
+main:has(> .daterow, > .date) > details.park[open] > summary { color: var(--t); }
 /* List screen, "one calm card" look (v1.7): items in one card, add box under it, quiet remove. */
 main:has(#lAdd) > h1 { margin-bottom: 14px; }
 main:has(#lAdd) > div:not(.addrow):not(.sp) { background: var(--s); border-radius: 20px; padding: 2px 16px; box-shadow: var(--shadow); }
@@ -192,8 +192,8 @@ main:has(#lAdd) > details.park { order: 2; }
 main:has(#lAdd) > .sp { order: 3; }
 main:has(#lAdd) > .btn.danger { order: 4; color: var(--m); font-weight: 500; font-size: .9rem; }
 /* Welcome back card: keep the natural order (heading first) */
-main:has(> .date) > .card.welcome > p.m:not(.small) { order: 0; margin: 4px 0 12px; }
-main:has(> .date) > .card.welcome h2 { margin: 4px 0 0; }
+main:has(> .daterow, > .date) > .card.welcome > p.m:not(.small) { order: 0; margin: 4px 0 12px; }
+main:has(> .daterow, > .date) > .card.welcome h2 { margin: 4px 0 0; }
 /* Plan page as a goal path (v1.7): done = solid with a tick, now = bright "you are here", later = faded, finish = flag. Progress only fills. */
 .path .node.done .dot { background: var(--a); border-color: var(--a); display: flex; align-items: center; justify-content: center; }
 .path .node.done .dot::after { content: ''; width: 13px; height: 13px; background: var(--ai); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z'/%3E%3C/svg%3E") center/contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z'/%3E%3C/svg%3E") center/contain no-repeat; }
@@ -208,7 +208,7 @@ main:has(> .date) > .card.welcome h2 { margin: 4px 0 0; }
 .path .node.finish > span:last-child { opacity: 1; }
 main:has(> .path) > .btn.danger { color: var(--m); font-weight: 500; font-size: .9rem; }
 /* Roadmap (v1.7): progress only fills. Accent for gains, muted for track lines, never red. */
-main:has(> .date) > .card .segs { margin-top: 4px; }
+main:has(> .daterow, > .date) > .card .segs { margin-top: 4px; }
 .card .gain { color: var(--a); font-weight: 600; margin: 8px 0 0; }
 .card .track, main:has(> .path) > .track { color: var(--m); margin: 4px 0 0; }
 .card .then { color: var(--m); margin: 0; padding: 8px 0 0; }
@@ -268,8 +268,8 @@ main:has(> .path) > .field { font-weight: 500; color: var(--m); font-size: .9rem
 /* One-handed layout (v2.0): on tall phones the date stays up top as a calm header,
    and the Now card with its buttons sits low, within thumb reach above the nav. */
 @media (min-height: 700px) and (max-width: 600px) {
-  main:has(> .date) > .card:not(.week) { margin-top: auto; }
-  main:has(> .date) > :last-child { margin-bottom: 8px; }
+  main:has(> .daterow, > .date) > .card:not(.week) { margin-top: auto; }
+  main:has(> .daterow, > .date) > :last-child { margin-bottom: 8px; }
 }
 
 /* ---------- Phase 3 look (UI chat) ---------- */
@@ -335,3 +335,31 @@ label.toggle { min-height: 48px; }
 .whatsnew { text-align: center; }
 .whatsnew h2 { color: var(--a); }
 .whatsnew p.m { line-height: 1.5; }
+
+/* ---------- Calm After-Done card + one main button per screen (UI chat) ---------- */
+.donecard { text-align: center; padding: 8px 0 4px; }
+.donecard .ok { width: 56px; height: 56px; margin: 0 auto 12px; border-radius: 50%; background: var(--a) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z'/%3E%3C/svg%3E") center/28px no-repeat; animation: np-pop .4s ease-out; }
+@media (prefers-color-scheme: dark) { .donecard .ok { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%230d1716' d='M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z'/%3E%3C/svg%3E"); } }
+.donecard h2 { margin: 0 0 14px; font-size: 1.25rem; }
+.donecard .goal { margin: 0 0 6px; color: var(--m); }
+.donecard .bar { max-width: 320px; margin: 0 auto 18px; }
+.donecard .btn.p { margin-top: 8px; }
+.donecard .link.quiet { align-self: auto; display: flex; margin: 6px auto 0; }
+/* Undo: a small bar at the bottom for a few seconds, never a button on the card. */
+.undobar { position: fixed; left: 16px; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); max-width: 440px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--t); color: var(--bg); border-radius: 14px; padding: 4px 6px 4px 16px; z-index: 40; transition: opacity .3s, transform .3s; }
+.undobar .link { color: var(--as); padding: 0 12px; }
+@media (prefers-color-scheme: dark) { .undobar .link { color: var(--ai); } }
+.undobar.out { opacity: 0; transform: translateY(8px); }
+@media (prefers-reduced-motion: reduce) { .undobar, .donecard .ok { transition: none; animation: none; } }
+/* Today: one "⋯" for the extras, top right of the date row. */
+.daterow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.daterow .date { margin: 0; }
+.more { flex: none; width: 48px; height: 48px; border: 0; border-radius: 50%; background: none; color: var(--m); font-size: 1.5rem; line-height: 1; }
+.more:hover { background: var(--as); }
+/* The ⋯ menu: quiet options in a list, one Close. */
+.todaymenu { text-align: center; }
+.todaymenu .btn.g { border: 1.5px solid var(--l); color: var(--t); background: var(--s); }
+.todaymenu .link.quiet { display: flex; margin: 8px auto 0; }
+.undobar[hidden] { display: none; }
+/* While a sheet is open, the Undo bar sits at the top so it never covers the card's button. */
+.sheet:not([hidden]) ~ .undobar { top: calc(16px + env(safe-area-inset-top)); bottom: auto; }
