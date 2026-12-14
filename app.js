@@ -1,4 +1,4 @@
-// NeuroPlan v1.14: say what's on your mind, the app sorts it, you see one thing at a time.
+// NeuroPlan v1.15: say what's on your mind, the app sorts it, you see one thing at a time.
 // All data stays in this browser (localStorage). The AI is off unless you turn it on and add your own key.
 (() => {
   'use strict';
@@ -36,8 +36,8 @@
   }
   const save = () => { autoBackup(); localStorage.setItem(KEY, JSON.stringify(state)); window.NPNative?.changed(); }; // the Android app re-plans its nudges
   const NATIVE = !!window.NPNative;
-  const VERSION = '1.14', VER_KEY = 'neuroplan.ver';
-  const WHATS_NEW = 'A calmer finish: after Done, keep going on the same thing or head back to today. Fewer buttons on Today.'; // running as the Android app (see native.js)
+  const VERSION = '1.15', VER_KEY = 'neuroplan.ver';
+  const WHATS_NEW = 'Today is calmer: one card, clear dots for each piece, and finishing early never pulls in more.'; // running as the Android app (see native.js)
   // Safety: wipe the API key left behind by the old version (v0.5), so the key lives in one place only.
   try { const old = JSON.parse(localStorage.getItem('neuroplan.v1')); if (old?.ai?.key) { old.ai.key = ''; old.ai.enabled = false; localStorage.setItem('neuroplan.v1', JSON.stringify(old)); } } catch {}
 
@@ -215,8 +215,11 @@
         // Finish a day early when there's room; if the date is today or has passed, everything is for today.
         let target = daysBetween(d, t.due) >= 2 ? addDays(t.due, -1) : t.due; if (target < d) target = d;
         const span = daysBetween(d, target) + 1;
+        // Pieces done today still count in the spread, so finishing one never pulls the next into today
+        // (doing well must not mean more work). A tight date still gets its share: the total stays the same all day.
+        const dn = d === k0 ? t.steps.filter(s => s.doneOn === k0).length : 0, all = left.length + dn;
         left.forEach(({ s, i }, j) => {
-          let x = addDays(d, Math.floor(j * span / left.length));
+          let x = addDays(d, Math.floor((j + dn) * span / all));
           if (last && x < last) x = last;
           if (s.wait) { const w = s.until || addDays(last || addDays(d, -1), s.wait); if (w > x) x = w; }
           let y = x; while (y <= target && !fits(y)) y = addDays(y, 1);
@@ -249,7 +252,7 @@
   // "On track for Fri", or honest and early: "Tight: 2 pieces a day until Wed". Never quietly move a date.
   function track(t) {
     const r = roadmap(), f = r.finish[t.id], k0 = today(); if (!f) return null;
-    if (!t.due) return { txt: `Done by ${niceDay(f)}` };
+    if (!t.due) return f === k0 ? null : { txt: `Done by ${niceDay(f)}` }; // "done by today" reads like pressure: say nothing
     const left = t.steps.filter(s => !s.done).length, calm = [addDays(k0, left), addDays(t.due, 1)].sort().pop(); // one piece a day, still finishing a day early
     if (t.due < k0) return isHard(t) ? { txt: `Its date (${niceDay(t.due)}) has passed. If it still matters, a quick call or email often sorts it.` }
       : { txt: `Its date (${niceDay(t.due)}) has passed. Still needed?`, fix: [f, addDays(k0, 1)].sort().pop(), fixTxt: 'Pick a new date' };
@@ -514,7 +517,7 @@
     } else if (t) {
       const s = curStep(t), rs = realSteps(t), di = rs.filter(x => x.done).length;
       const pcs = piecesOn(k), isPiece = pcs.some(p => p.t === t), dt = doneToday(), tot = dt + pcs.length;
-      const then = isPiece ? pcs.filter(p => p.t !== t).map(p => `<p class="m small then">Then: ${esc(p.s.wait ? `Check: ${p.s.t}` : p.s.t)} · ${pieceMin(p.s)} min</p>`).join('') : '';
+      const then = isPiece ? pcs.filter(p => p.t !== t).slice(0, 1).map(p => `<p class="m small then">Then: ${esc(p.s.wait ? `Check: ${p.s.t}` : p.s.t)} · ${pieceMin(p.s)} min</p>`).join('') : '';
       if (s.wait) {
         top = `<div class="card"><span class="label">Check</span><h1>Has this finished?</h1><p>${esc(s.t)}</p><p class="m small">${esc(t.title)}</p>
           <button class="btn p" data-a="waitdone" data-id="${t.id}">Yes, it’s done</button>
@@ -522,11 +525,8 @@
       } else {
         top = `<div class="card"><span class="label">Now</span>
           <h1>${esc(s.t)}</h1>
-          <p class="m"><span class="mins">${s.min} min</span>${rs.length > 1 ? ` · ${esc(t.title)}` : ''}</p>${usualHtml(usualMin(s))}
-
-          ${t.why ? `<p class="m small why">${esc(t.why)}</p>` : ''}
-          ${rs.length > 1 ? `<div class="segs" aria-hidden="true">${rs.map(x => `<i class="${x.done ? 'd' : ''}"></i>`).join('')}</div>
-          <p class="m small gain">Moves it ${pct(t)}% → ${pct(t, s)}%</p>` : ''}${isPiece ? trackHtml(t) : ''}
+          <p class="m"><span class="mins">about ${s.min} min</span></p>
+          ${rs.length > 1 ? `<p class="m small gain">${esc(t.title)} · ${pct(t)}% → ${pct(t, s)}%</p>` : ''}${isPiece && /^(Tight|Its date)/.test(track(t)?.txt || '') ? trackHtml(t) : ''}
           ${s.pickup ? `<p class="m small pickup">Pick up: ${esc(s.pickup)}</p>` : ''}
           <button class="btn p" data-a="start" data-id="${t.id}">Just start (2 min)</button>
           <button class="link quiet" data-a="whynot" data-id="${t.id}">Not now</button>${then}</div>`;
@@ -569,7 +569,7 @@
     const prow = t => {
       const rs = realSteps(t), dn = rs.filter(s => s.done).length, s = curStep(t);
       return `<button class="row" data-a="go" data-v="p/${t.id}"><b>${esc(t.title)}</b>
-        <small>${s ? `${pct(t)}% · ${s.wait ? `waiting: ${esc(s.t)}` : `next: ${esc(s.t)}`}${track(t) ? ` · ${esc(track(t).txt.toLowerCase())}` : ''}` : 'finished'}</small>
+        <small>${s ? `${pct(t)}% · ${s.wait ? `waiting: ${esc(s.t)}` : `next: ${esc(s.t)}`}${track(t) ? ` · ${esc(track(t).txt.replace(/^./, c => c.toLowerCase()))}` : ''}` : 'finished'}</small>
         <div aria-hidden="true" class="bar"><span data-w="${rs.length ? dn / rs.length * 100 : 0}"></span></div></button>`;
     };
     const lists = state.items.filter(i => i.kind === 'list');
@@ -727,7 +727,12 @@
     b.setAttribute('aria-label', b.querySelector('h2')?.textContent || 'NeuroPlan');
     modalOpen(b);
   }
-  function closeSheet() { const s = $('#sheet'); if (s.hidden) return; s.hidden = true; modalClosed(); }
+  function closeSheet() {
+    const s = $('#sheet'); if (s.hidden) return;
+    const u = s.querySelector('.donecard') && pendingUndo; pendingUndo = null;
+    s.hidden = true; modalClosed();
+    if (u) undoBar(u);
+  }
   let toastTimer;
   function toast(msg, undo, extra = '') {
     const t = $('#toast');
@@ -743,6 +748,7 @@
     u.innerHTML = `<span>Done ✓</span><button class="link" data-a="undo">Undo</button>`; u.classList.remove('out'); u.hidden = false; lastUndo = undo;
     clearTimeout(undoTimer); undoTimer = setTimeout(() => { u.classList.add('out'); undoTimer = setTimeout(() => { u.hidden = true; if (lastUndo === undo) lastUndo = null; }, 400); }, 5000);
   }
+  let pendingUndo = null;
   const hideUndoBar = () => { const u = $('#undobar'); if (u) u.hidden = true; clearTimeout(undoTimer); };
   // Close a calm sheet by itself after a while, unless the person has touched it.
   function autoClose(sel, ms) {
@@ -912,14 +918,14 @@
     const nx = curStep(t), to = pct(t), multi = t.steps.length > 1, d = nx && stepDay(t, nx), after = localStorage.getItem(AFTER_KEY) || 'ask';
     $('#toast').hidden = true;
     if (after === 'back') { toast(multi ? `${t.title}: ${from}% → ${to}%` : 'That counts.'); undoBar(undo); return; } // toast first: it would clear the undo
-    undoBar(undo);
-    if (nx && !nx.wait && after === 'go') { openFocus(t); return; }
+    if (nx && !nx.wait && after === 'go') { undoBar(undo); openFocus(t); return; }
+    pendingUndo = undo; // the card already says it's done: the "Done ✓ · Undo" bar waits until the card closes
     sheet(`<div class="donecard"><div class="ok" aria-hidden="true"></div>
       <h2>${nx || !multi ? esc(s.t) : 'Finish line ✓'}</h2>
       ${multi ? `<p class="m small goal">${esc(t.title)} · ${from}% → ${to}%</p><div aria-hidden="true" class="bar"><span data-w="${from}"></span></div>` : ''}
-      ${nx && !nx.wait ? `<button class="btn p" data-a="nextnow" data-id="${t.id}">Keep going: ${esc(nx.t)} · ${nx.min} min</button>
-        <button class="link quiet" data-a="close">Back to today’s plan</button>`
-      : `${nx ? `<p class="m small next">Next: check ${esc(nx.t)} · ${d ? niceDay(d) : 'soon'}</p>` : ''}<button class="btn p" data-a="close">Back to today</button>`}</div>`);
+      <button class="btn p" data-a="close">Nice ✓</button>
+      ${nx && !nx.wait ? `<button class="link quiet" data-a="nextnow" data-id="${t.id}">Keep going: ${esc(nx.t)} · ${nx.min} min</button>`
+      : nx ? `<p class="m small next">Next: check ${esc(nx.t)} · ${d ? niceDay(d) : 'soon'}</p>` : ''}</div>`); // the reward first, with no new demand; more is a quiet option
     autoClose('.donecard', 6000);
     document.querySelectorAll('#sheet [data-w]').forEach(el => { el.style.width = Math.round(+el.dataset.w) + '%'; setTimeout(() => { el.style.width = to + '%'; }, 60); });
   }
@@ -1783,7 +1789,7 @@ ${existing}`;
       save(); render(); undoable('Moved to tomorrow. That’s okay.', before);
     },
     smaller: el => { closeSheet(); makeSmaller(find(el.dataset.id)); },
-    nextnow: el => { const t = find(el.dataset.id); closeSheet(); if (t) openFocus(t); },
+    nextnow: el => { const t = find(el.dataset.id); pendingUndo = null; closeSheet(); if (t) openFocus(t); },
     nodue: el => { const t = find(el.dataset.id); if (!t) return; t.due = null; save(); render(); toast('Okay. No date. It goes at its own pace.'); },
     setdue: el => { const t = find(el.dataset.id); if (!t) return; t.due = el.dataset.d; save(); render(); toast(`Okay. New finish: ${niceDay(t.due)}. Still on track.`); },
     later: el => { const t = find(el.dataset.id); t.snooze = addDays(today(), 7); t.skips = 0; save(); closeSheet(); render(); toast('Moved to next week.'); },

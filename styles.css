@@ -363,3 +363,28 @@ label.toggle { min-height: 48px; }
 .undobar[hidden] { display: none; }
 /* While a sheet is open, the Undo bar sits at the top so it never covers the card's button. */
 .sheet:not([hidden]) ~ .undobar { top: calc(16px + env(safe-area-inset-top)); bottom: auto; }
+
+/* ---------- v1.14 review: a quieter Now card (UI chat) ---------- */
+/* The ring is a plain, even circle: it shows time, not progress. */
+main:has(> .daterow, > .date) > .card .mins { border: 3px solid var(--as); border-top-color: var(--as); background: color-mix(in srgb, var(--as) 45%, var(--s)); font-size: 1.05rem; font-weight: 500; color: var(--m); }
+/* Fewer lines on Today: the % line says the progress; the why and the deadline live on the path screen. */
+main:has(> .daterow, > .date) > .card .segs,
+main:has(> .daterow, > .date) > .card .why { display: none; }
+main:has(> .daterow, > .date) > .card .gain { color: var(--m); margin: 2px 0 4px; }
+
+/* Done card, flipped: "Nice ✓" is the main button, "Keep going" a quiet link. Bigger tick, slower calm fill. */
+.donecard .ok { width: 72px; height: 72px; background-size: 36px; margin-bottom: 14px; }
+.donecard .bar { height: 10px; background: var(--as); }
+.donecard .bar span { border-radius: 5px; background: var(--habit); transition: width 1.1s cubic-bezier(.25,.8,.3,1); }
+@media (prefers-reduced-motion: reduce) { .donecard .bar span { transition: none; } }
+.donecard .link.quiet { color: var(--a); font-weight: 600; }
+.toast { width: max-content; max-width: min(440px, calc(100vw - 32px)); }
+main:has(> .daterow, > .date) > .card .mins { width: max(112px, 6.2em); height: max(112px, 6.2em); font-size: .92rem; }
+/* Day ticks, clearer (v1.15): one round dot per piece. Open ring = still to do, filled = done. */
+.ticks { gap: 6px; align-items: center; }
+.ticks i { width: 12px; height: 12px; border-radius: 50%; background: none; box-shadow: inset 0 0 0 2px var(--park); }
+.ticks i.d { background: var(--a); box-shadow: none; }
+/* Weekly card bars, clearer (v1.15): solid bars, and a quiet day is a small dot, not a faint dash. */
+.weekbars i { background: var(--habit); }
+.weekbars i[data-h="0.00"] { height: 8px; border-radius: 0; background: radial-gradient(circle, var(--park) 3.5px, transparent 4px); }
+.weekbars i.today { background: var(--a); }
