@@ -372,7 +372,7 @@
     tickWaits();
     renderedDay = today();
     const empty = !state.items.length;
-    const views = { today: empty ? vWelcome : vToday, dump: vDump, thinking: vThinking, review: vReview, plans: vPlans, p: vPath, l: vList, routines: vRoutines, settings: vSettings };
+    const views = { today: empty ? vWelcome : vToday, dump: vDump, thinking: vThinking, review: vReview, plans: vPlans, week: vWeek, p: vPath, l: vList, routines: vRoutines, settings: vSettings };
     try { $('#main').innerHTML = (views[view] || vToday)(); if (freshFreeze) { freshFreeze = false; save(); } }
     catch (err) {
       console.error(err);
@@ -383,6 +383,7 @@
     document.body.classList.toggle('has-nav', showNav);
     document.querySelectorAll('.nav [data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === view || (view === 'p' && b.dataset.v === 'plans')));
     document.querySelectorAll('[data-w]').forEach(el => { el.style.width = Math.round(+el.dataset.w) + '%'; }); // CSP-safe widths
+    document.querySelectorAll('[data-h]').forEach(el => el.style.setProperty('--h', el.dataset.h)); // the weekly card's bars
     // Only pop up the keyboard when the person chose to type (it would cover the screen while talking).
     if (view === 'dump' && (param === 'type' || !SR) && !listening) { const ta = $('#dumpText'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
   }
@@ -443,6 +444,32 @@
       <button class="btn g" data-a="redo">Start over</button>`;
   }
 
+  // Sunday (or Monday, if Sunday was missed): "Look what you did". In the app only, never a ping. Hidden on an empty week: no guilt.
+  const WEEK_SEEN = 'neuroplan.weekseen';
+  function weekCard() {
+    const k = today(), dow = new Date().getDay(), seen = localStorage.getItem(WEEK_SEEN) || '';
+    if (!(dow === 0 ? seen < k : dow === 1 && seen < addDays(k, -1))) return '';
+    const end = dow === 0 ? k : addDays(k, -1), from = addDays(end, -6), inW = d => !!d && d >= from && d <= end;
+    const wins = []; let pieces = 0, mins = 0;
+    const days = Array.from({ length: 7 }, (_, n) => addDays(from, n)), per = days.map(d => state.items.reduce((n, t) => n +
+      (t.kind === 'todo' ? t.steps.filter(x => x.done && x.doneOn === d).length : t.kind === 'habit' ? (t.log?.[d] ? 1 : 0) : t.kind === 'chore' ? [t.last, t.prev].filter(x => x === d).length : 0), 0));
+    const best = Math.max(1, ...per);
+    for (const t of state.items) {
+      if (t.kind === 'todo') {
+        const ds = t.steps.filter(x => x.done && inW(x.doneOn)); if (!ds.length) continue;
+        pieces += ds.length; mins += ds.reduce((a, x) => a + (x.took || pieceMin(x)), 0);
+        wins.push(todoDone(t) ? `Finished: ${t.title} ✓` : `${ds.length} piece${ds.length === 1 ? '' : 's'} of ${t.title}`);
+      } else if (t.kind === 'habit') { const n = Object.keys(t.log || {}).filter(inW).length; if (n) wins.push(`${t.title}: ${n} time${n === 1 ? '' : 's'}`); }
+      else if (t.kind === 'chore') { if ([t.last, t.prev].some(inW)) wins.push(`${t.title} done`); }
+    }
+    if (!wins.length) return '';
+    const time = mins < 60 ? `${mins} min` : `about ${Math.round(mins / 30) / 2} h`;
+    return `<div class="card week"><span class="label">Your week</span><h1>Look what you did.</h1>
+      <div class="weekbars" aria-hidden="true">${per.map((n, i) => `<i data-h="${(n / best).toFixed(2)}"${days[i] === k ? ' class="today"' : ''}></i>`).join('')}</div>
+      <ul class="wins">${wins.slice(0, 6).map(w => `<li>${esc(w)}</li>`).join('')}</ul>${wins.length > 6 ? `<p class="m small">…and ${wins.length - 6} more.</p>` : ''}
+      ${pieces ? `<p class="m small weeknum">${pieces} piece${pieces === 1 ? '' : 's'} · ${time}</p>` : ''}
+      <button class="btn p" data-a="weekok">Nice</button></div>`;
+  }
   function vToday() {
     const k = today(), ct = countToday();
     const d = new Date();
@@ -493,7 +520,8 @@
       } else {
         top = `<div class="card"><span class="label">Now</span>
           <h1>${esc(s.t)}</h1>
-          <p class="m"><span class="mins">${s.min} min</span>${rs.length > 1 ? ` · ${esc(t.title)}` : ''}</p>
+          <p class="m"><span class="mins">${s.min} min</span>${rs.length > 1 ? ` · ${esc(t.title)}` : ''}</p>${usualHtml(usualMin(s))}
+          ${TALKY.test(s.t) ? `<p class="m small"><button class="link inline" data-a="script" data-id="${t.id}">Help me say it</button></p>` : ''}
           ${t.why ? `<p class="m small why">${esc(t.why)}</p>` : ''}
           ${rs.length > 1 ? `<div class="segs">${rs.map(x => `<i class="${x.done ? 'd' : ''}"></i>`).join('')}</div>
           <p class="m small gain">Moves it ${pct(t)}% → ${pct(t, s)}%</p>` : ''}${isPiece ? trackHtml(t) : ''}
@@ -529,7 +557,7 @@
         : `<p class="m small remind">✓ ${NATIVE ? 'Nudges are on.' : 'Today’s reminders are in your calendar.'} <button class="link inline" data-a="plan">See them</button></p>` : ''}`;
     if (ct.rest) return `<p class="date">${WDL[d.getDay()]}</p>${top}${ev.length ? `<p class="sub">Still on today</p><div>${ev.map(e => `<div class="tick"><span class="ring ev">${esc(niceTime(e.time) || 'today')}</span><div><b>${esc(e.title)}</b><small>Appointment</small></div></div>`).join('')}</div>` : ''}`;
     const fresh = t || open.length ? `<button class="link quiet" data-a="rest">Rough day? Fresh start</button>` : '';
-    return `<p class="date">${WDL[d.getDay()]}</p>${evening && pcsAll.length ? '' : dayline}${top}${evening ? '' : actions}${list}${evening ? '' : fresh}`;
+    return `<p class="date">${WDL[d.getDay()]}</p>${weekCard()}${evening && pcsAll.length ? '' : dayline}${top}${evening ? '' : actions}${list}${evening ? '' : fresh}`;
   }
 
   function vPlans() {
@@ -544,7 +572,7 @@
         <div class="bar"><span data-w="${rs.length ? dn / rs.length * 100 : 0}"></span></div></button>`;
     };
     const lists = state.items.filter(i => i.kind === 'list');
-    return `<h1>Plans</h1>
+    return `<h1>Plans</h1>${open.length ? `<button class="btn g" data-a="go" data-v="week">See the week</button>` : ''}
       ${lists.length ? `<div class="grp"><h3><i class="k-list"></i>Lists</h3>${lists.map(l => `<button class="row" data-a="go" data-v="l/${l.id}"><b>${esc(l.title)}</b><small>${esc(itemHint(l))}</small></button>`).join('')}</div>` : ''}
       ${open.length ? `<div class="grp"><h3><i class="k-todo"></i>To-dos & projects</h3>${open.map(prow).join('')}</div>` : `<p class="m">No to-dos. Lovely.</p>`}
       ${ev.length ? `<div class="grp"><h3><i class="k-event"></i>Coming up</h3>${ev.map(e => `<button class="row" data-a="item" data-id="${e.id}"><b>${esc(e.title)}</b><small>${esc(itemHint(e))}</small></button>`).join('')}</div>` : ''}
@@ -552,6 +580,23 @@
       ${fin.length ? `<details class="park"><summary>Finished (${fin.length})</summary>${fin.map(prow).join('')}</details>` : ''}`;
   }
 
+  // The goals' roadmap for the next 7 days: which small piece lands on which day.
+  function vWeek() {
+    const k0 = today(), r = roadmap(), days = Array.from({ length: 7 }, (_, n) => addDays(k0, n));
+    const todos = state.items.filter(t => t.kind === 'todo');
+    const html = days.map(k => {
+      const done = k === k0 ? todos.flatMap(t => t.steps.filter(x => x.doneOn === k0).map(x => ({ t, s: x, done: true }))) : [];
+      const ps = [...done, ...piecesOn(k)];
+      const ends = todos.filter(t => !todoDone(t) && (t.due || r.finish[t.id]) === k);
+      return `<div class="rday${k === k0 ? ' today' : ''}"><h3>${esc(cap1(niceDay(k)))}</h3>
+        ${ps.length ? ps.map(p => `<button class="rpiece${p.done ? ' done' : ''}" data-a="go" data-v="p/${p.t.id}"><b>${esc(p.s.wait ? `Check: ${p.s.t}` : p.s.t)}${p.done ? ' ✓' : ''}</b><small>${esc(p.t.title)} · ${pieceMin(p.s)} min</small></button>`).join('') : '<p class="m small">Free</p>'}
+        ${ends.map(t => `<p class="m small">Finish line: ${esc(t.title)}</p>`).join('')}</div>`;
+    }).join('');
+    const later = todos.reduce((n, t) => n + t.steps.filter((x, i) => !x.done && (r.day.get(`${t.id}:${i}`) || '') > days[6]).length, 0);
+    return `<button class="link" data-a="go" data-v="plans" aria-label="Back to plans">‹ Plans</button>
+      <h1>Your week</h1><p class="m">Small pieces, spread out. If a day doesn’t happen, the rest moves along by itself.</p>
+      <div class="roadmap">${html}</div>${later ? `<p class="m small">After that: ${later} more piece${later === 1 ? '' : 's'}.</p>` : ''}`;
+  }
   function vPath() {
     const t = state.items.find(i => i.id === param && i.kind === 'todo');
     if (!t) return `<h1>Not found</h1><button class="btn" data-a="go" data-v="plans">Back to plans</button>`;
@@ -599,7 +644,7 @@
     const hits = h => { let due = 0, done = 0; for (let n = 0; n < 14; n++) { const d = addDays(k, -n); if (d < h.created) break; if (habitDue(h, d)) { due++; if (h.log?.[d]) done++; } } return { due, done }; };
     return `<h1>Routines</h1><p class="m">No streaks to lose. Just come back.</p>
       ${hb.length ? `<div class="grp"><h3><i class="k-habit"></i>Habits</h3>${hb.map(h => { const x = hits(h); return `<button class="row" data-a="item" data-id="${h.id}"><b>${esc(h.title)}</b>
-        <small>${habitMissedYesterday(h) ? `Easy version today: ${esc(h.tiny || 'just 2 minutes')}` : x.due ? `${x.done} of the last ${x.due} times` : esc([h.anchor, h.tiny].filter(Boolean).join(' · '))}</small>
+        <small>${habitMissedYesterday(h) ? `Easy version today: ${esc(h.tiny || 'just 2 minutes')}` : x.done ? `${x.done} time${x.done === 1 ? '' : 's'} in the last 2 weeks` : esc([h.anchor, h.tiny].filter(Boolean).join(' · '))}</small>
         <div class="dots" aria-hidden="true">${dots(h)}</div></button>`; }).join('')}</div>` : ''}
       ${ch.length ? `<div class="grp"><h3><i class="k-chore"></i>Chores</h3>${ch.map(c => { const f = choreFresh(c); return `<button class="row" data-a="item" data-id="${c.id}"><b>${esc(c.title)}</b>
         <small>${c.last === k ? 'Done today' : choreDue(c) ? 'Due now' : f < .35 ? 'Due soon' : 'Fine for now'}</small>
@@ -631,7 +676,7 @@
         <label class="btn">Load a backup file<input type="file" accept="application/json" data-change="import" hidden></label>
       </div>
       <div class="box"><h2>Start fresh</h2><button class="btn danger" data-a="reset">Erase everything on this phone</button></div>
-      <p class="m small">NeuroPlan v1.11</p>`;
+      <p class="m small">NeuroPlan v1.12</p>`;
   }
 
   // ---------- sheets, focus, toast ----------
@@ -684,11 +729,12 @@
   const focusMin = () => Math.round((Date.now() - focusStart) / 60e3);
   function startFocus(p, minutes) {
     focusPick = p; focusStart = Date.now();
+    localStorage.setItem(FOCUS_KEY, JSON.stringify({ id: p.id, at: focusStart })); // so a Done from the notification still knows the minutes
     window.NPNative?.timer?.({ id: p.id, title: p.title, min: Math.max(1, minutes), startedAt: focusStart }); // the ongoing count-up notification
     const est = Math.max(1, minutes);
     $('#toast').hidden = true; closeSheet();
     const f = $('#focus');
-    f.innerHTML = `<p class="m">${esc(p.sub || '')}</p><div class="sp"></div><h1>${esc(p.title)}</h1>${p.pickup ? `<p class="m small pickup">Pick up: ${esc(p.pickup)}</p>` : ''}${p.link ? linkBtn(p.link) : ''}
+    f.innerHTML = `<p class="m">${esc(p.sub || '')}</p><div class="sp"></div><h1>${esc(p.title)}</h1>${p.pickup ? `<p class="m small pickup">Pick up: ${esc(p.pickup)}</p>` : ''}${p.link ? linkBtn(p.link) : ''}${usualHtml(p.usual)}${p.talky ? `<p class="m small" id="fscriptbtn"><button class="link inline" data-a="script" data-id="${p.id}">Help me say it</button></p><div id="fscript" hidden></div>` : ''}
       <div class="clock up" id="clock"></div><div class="bar soft"><span id="ffill"></span></div>
       <p class="m" id="fnote">${p.partial ? `Just the first ${minutes} minutes. Stopping after is fine.` : 'Two minutes is enough. Keep going only if you want to.'}</p><div class="sp"></div>
       ${p.look ? `<button class="btn p" data-a="fpart">I looked ✓</button><button class="btn" data-a="lookreal">I’m doing it now</button>` // a look counts as a start, never as finishing the step
@@ -707,10 +753,20 @@
     };
     tick(); clearInterval(focusTimer); focusTimer = setInterval(tick, 1000);
   }
+  // "You usually take about 12 min": the middle of real times for similar steps (3 or more), never a judgement.
+  function usualMin(s) {
+    if (!s || s.wait) return 0;
+    const xs = [];
+    for (const t of state.items) if (t.kind === 'todo') for (const x of t.steps)
+      if (x !== s && x.took && !x.wait && x.min >= s.min / 2 && x.min <= s.min * 2 && (s.where === 'any' || !x.where || x.where === s.where)) xs.push(x.took);
+    if (xs.length < 3) return 0;
+    xs.sort((a, b) => a - b); return Math.max(1, Math.round(xs[xs.length >> 1]));
+  }
+  const usualHtml = u => u ? `<p class="m small usual">You usually take about ${u} min for things like this.</p>` : '';
   function openFocus(t) {
     const s = curStep(t); if (!s) return;
     quick = null;
-    startFocus({ type: 'todo', id: t.id, title: s.t, sub: realSteps(t).length > 1 ? t.title : '', min: s.min, pickup: s.pickup, link: t.link }, s.min);
+    startFocus({ type: 'todo', id: t.id, title: s.t, sub: realSteps(t).length > 1 ? t.title : '', min: s.min, pickup: s.pickup, link: t.link, usual: usualMin(s), talky: TALKY.test(s.t) }, s.min);
   }
   // "Pause here": the minutes count, the piece moves a little, and one optional line says where to pick up.
   function pauseSheet(p, m) {
@@ -722,7 +778,14 @@
       <label class="field">Where did you stop? (optional)<input id="pickup" maxlength="120" value="${esc(s.pickup || '')}" placeholder="Page 2, the address part"></label>
       <button class="btn p" data-a="pausesave" data-id="${it.id}">Okay</button>`);
   }
-  function closeFocus() { const f = $('#focus'); clearInterval(focusTimer); if (f.hidden) return; f.hidden = true; modalClosed(); window.NPNative?.timer?.(null); }
+  const FOCUS_KEY = 'neuroplan.focus';
+  // Minutes on the timer for this item, if one was running (even if the app was closed since). Clears it.
+  function focusTook(id) {
+    let f = null; try { f = JSON.parse(localStorage.getItem(FOCUS_KEY)); } catch {} localStorage.removeItem(FOCUS_KEY);
+    const m = f && f.id === id ? Math.round((Date.now() - f.at) / 60e3) : 0;
+    return m >= 1 && m <= 240 ? m : undefined;
+  }
+  function closeFocus() { const f = $('#focus'); clearInterval(focusTimer); if (f.hidden) return; f.hidden = true; localStorage.removeItem(FOCUS_KEY); modalClosed(); window.NPNative?.timer?.(null); }
   // Mark a pick as done (or "made a start", which also counts as a win).
   function completePick(p, started, took) {
     const it = find(p.id); if (!it) return;
@@ -823,6 +886,35 @@
     document.querySelectorAll('#sheet [data-w]').forEach(el => { el.style.width = Math.round(+el.dataset.w) + '%'; setTimeout(() => { el.style.width = to + '%'; }, 60); });
   }
 
+
+  // ---------- "Help me say it": a fill-in script for calls, emails and texts ----------
+  const MYNAME = 'neuroplan.myname';
+  let scCall = true;
+  function scriptSheet(t) {
+    const s = curStep(t); if (!s) return;
+    scCall = /\b(call|ring|phone)\b/i.test(s.t);
+    const inFocus = !$('#focus').hidden, box = inFocus && $('#fscript'); // over the timer: show it right there, under the clock
+    const html = `<div class="script"><h2>${scCall ? 'What to say' : 'What to write'}</h2><p class="m small">Fill in what you know. Skip the rest.</p>
+      <label class="field">Your name<input id="scName" maxlength="60" value="${esc(localStorage.getItem(MYNAME) || '')}"></label>
+      <label class="field">It’s about<input id="scAbout" maxlength="120" value="${esc(aboutOf(t.title))}"></label>
+      <label class="field">Reference or account number (optional)<input id="scRef" maxlength="60"></label>
+      <label class="field">What you need<input id="scNeed" maxlength="160" placeholder="to change my address"></label>
+      <div id="scSay"></div>
+      <button class="btn g" data-a="sccopy">Copy</button>${box ? '' : '<button class="btn p" data-a="close">Okay</button>'}</div>`;
+    if (box) { box.innerHTML = html; box.hidden = false; $('#fscriptbtn')?.remove(); } else sheet(html);
+    scriptFill();
+  }
+  // "Sort the bank account" → "my bank account": what you'd really say on the phone.
+  const aboutOf = t => { const x = t.replace(/^(sort( out)?|call|ring|phone|email|e-mail|text|message|write to|reply to|pay|renew|fix|book|cancel|change|update|ask( about)?|chase( up)?|check( on)?|get|send|deal with)\s+/i, '');
+    return x === t ? t : x.replace(/^(the|a|an)\s+/i, 'my '); };
+  function scriptLines() {
+    const v = id => ($('#' + id)?.value || '').trim(), name = v('scName'), about = v('scAbout'), ref = v('scRef'), need = v('scNeed').replace(/[.!]+$/, '');
+    if (name) localStorage.setItem(MYNAME, name);
+    return (scCall
+      ? [name ? `Hi, my name is ${name}.` : 'Hi.', about && `I’m calling about ${about}.`, ref && `My reference is ${ref}.`, need && `I’d like ${need}.`, 'What happens next?', 'Thanks. Can I take your name, in case I call back?']
+      : ['Hi,', about && `${name ? `My name is ${name}, and I’m` : 'I’m'} writing about ${about}.`, ref && `My reference is ${ref}.`, need && `I’d like ${need}.`, 'Could you tell me what happens next?', name ? `Thank you, ${name}` : 'Thank you']).filter(Boolean);
+  }
+  function scriptFill() { const el = $('#scSay'); if (el) el.innerHTML = scriptLines().map(l => `<p class="say">${esc(l)}</p>`).join(''); }
 
   // ---------- can nudges reach you? (Android app) ----------
   // Any Android: notifications, exact timing, battery. A brand's own app-killer is an optional extra.
@@ -1527,6 +1619,8 @@ ${existing}`;
       go('today');
       // Proof for the whole batch: everything is saved, and here's what comes first.
       const firsts = add.filter(i => i.kind === 'todo' || i.kind === 'habit' || i.kind === 'chore').map(i => ({ i, w: whenBack(i) })).filter(x => x.w);
+      const order = piecesOn(today()).map(p => p.t.id), rank = x => { const n = order.indexOf(x.i.id); return n < 0 ? 1e9 : n; };
+      firsts.sort((a, b) => rank(a) - rank(b)); // same order as Today shows them
       const next = firsts.find(x => x.w.step) || firsts[0];
       undoable(`Handled ✓ ${add.length} thing${add.length === 1 ? '' : 's'} saved.${next ? ` First up ${next.w.at}: ${next.w.step || next.i.title}.` : ' Nothing to hold in your head now.'}`, before);
     },
@@ -1697,6 +1791,9 @@ ${existing}`;
     nyes: () => { closeSheet(); toast('Great. Nudges can reach you.'); },
     nno: () => nudgeSheet('Let’s check the switches. If all are ticked, restarting the phone often fixes it.'),
     nudgeset: () => nudgeSheet(),
+    weekok: () => { localStorage.setItem(WEEK_SEEN, today()); render(); },
+    script: el => { const t = find(el.dataset.id); if (t?.kind === 'todo') scriptSheet(t); },
+    sccopy: () => navigator.clipboard?.writeText(scriptLines().join('\n')).then(() => toast('Copied.'), () => toast('Couldn’t copy. You can read it from here.')),
     nfix: el => { const w = el.dataset.w; if (w === 'notes' && !state.nudges) { nudgesOn(); return; } window.NPNative.fix(w); },
     nbrandok: () => { localStorage.setItem(BRAND_OK, '1'); nudgeSheet(); },
     day: () => daySheet(false),
@@ -1772,6 +1869,7 @@ ${existing}`;
   });
   document.addEventListener('change', e => { const el = e.target.closest('[data-change]'); if (el && C[el.dataset.change]) C[el.dataset.change](el); });
   document.addEventListener('input', e => {
+    if (e.target.closest?.('.script')) { scriptFill(); return; }
     if (e.target.id !== 'dumpText') return;
     autoSave = false; clearTimeout(autoTimer);
     if (listening) stopListening(); // typing takes over from talking
@@ -1811,7 +1909,7 @@ ${existing}`;
     },
     doneById: id => {
       const it = find(id); if (!it) return;
-      if (it.kind === 'todo') { if (curStep(it)) finishStep(it); return; }
+      if (it.kind === 'todo') { if (curStep(it)) finishStep(it, focusTook(id)); return; }
       if (it.kind === 'habit' && !it.log?.[today()]) completePick({ type: 'habit', id }, false);
       if (it.kind === 'chore' && it.last !== today()) completePick({ type: 'chore', id }, false);
     },
@@ -1836,6 +1934,7 @@ ${existing}`;
     // Shared text, the quick tile and widgets (native.js passes them on).
     incoming: o => {
       if (!o || typeof o.action !== 'string') return;
+      if (o.action === 'done' && !$('#focus').hidden && focusPick?.id === o.id) { (focusPick.look ? A.fpart : A.fdone)(); return; } // the real Done: minutes counted
       if (!$('#focus').hidden) { if (o.action === 'done') closeFocus(); else { A.fclose(); closeSheet(); } } // pause etc.: a running timer keeps its minutes; done: no "Paused" note
       closeSheet();
       if (o.action === 'share' && typeof o.text === 'string') return shared(o.text, typeof o.subject === 'string' ? o.subject : '');
