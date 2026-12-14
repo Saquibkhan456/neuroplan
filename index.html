@@ -31,7 +31,9 @@
   <div id="toast" class="toast" role="status" hidden></div>
 
   <noscript>NeuroPlan needs JavaScript turned on.</noscript>
-  <script src="native.js"></script>
-  <script src="app.js"></script>
+  <script src="src/platform/android/speech.js"></script>
+  <script src="src/platform/android/notifications.js"></script>
+  <script src="src/platform/android/bridge.js"></script>
+  <script type="module" src="src/main.js"></script>
 </body>
 </html>
